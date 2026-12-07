@@ -91,6 +91,7 @@ export type LauncherChange = {
   desktopNotifications?: boolean;
   systemWindowFrame?: boolean;
   verboseLogging?: boolean;
+  aiClients?: boolean;
   reduceMotion?: ReduceMotion;
   theme?: Theme;
   language?: Language;

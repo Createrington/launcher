@@ -105,6 +105,10 @@ export type LauncherValues = {
    * Whether the launcher's own debug lines are written to its log.
    */
   verboseLogging: boolean;
+  /**
+   * Whether an AI client the player runs may call the launcher's tools. Off until the player turns it on.
+   */
+  aiClients: boolean;
   reduceMotion: ReduceMotion;
   theme: Theme;
   language: Language;

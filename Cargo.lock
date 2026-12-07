@@ -2686,8 +2686,14 @@ dependencies = [
 name = "launcher-mcp"
 version = "0.6.3"
 dependencies = [
+ "launcher-core",
+ "launcher-game",
+ "launcher-install",
+ "launcher-testing",
+ "log",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

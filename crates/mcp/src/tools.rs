@@ -44,13 +44,13 @@ pub struct Call {
 
 /// A call the launcher knows how to answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Asked {
+pub(crate) enum Asked {
     Instances,
 }
 
 impl Asked {
     /// `None` for a tool this launcher does not have.
-    pub fn of(call: &Call) -> Option<Self> {
+    pub(crate) fn of(call: &Call) -> Option<Self> {
         match call.name.as_str() {
             INSTANCES_LIST => Some(Self::Instances),
             _ => None,

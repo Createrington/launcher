@@ -138,6 +138,10 @@ fn manage_instances_and_pages(
 ) -> SetupResult<()> {
     let instances = Instances::new(&root, config::channel());
     app.manage(instances.clone());
+    app.manage(launcher_mcp::Launcher::new(
+        Arc::clone(&app.state::<Arc<Settings>>()),
+        instances.clone(),
+    ));
     let app_host = AppHost {
         base_url: config::api_base_url().to_owned(),
         build,
