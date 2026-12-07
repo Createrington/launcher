@@ -2,6 +2,7 @@ mod adapters;
 mod commands;
 mod error;
 mod events;
+mod mcp;
 mod notify;
 mod open;
 mod plugins;
@@ -251,6 +252,8 @@ fn open_windows(
     }
     Ok(())
 }
+
+pub use mcp::{is_asked_for as is_asked_for_mcp, serve as serve_mcp};
 
 #[expect(
     clippy::expect_used,

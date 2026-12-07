@@ -46,6 +46,7 @@ launcher-core = { path = "../crates/core", features = ["http"] }
 launcher-game = { path = "../crates/game" }
 launcher-import = { path = "../crates/import" }
 launcher-install = { path = "../crates/install" }
+launcher-mcp = { path = "../crates/mcp" }
 launcher-presence = { path = "../crates/presence" }
 launcher-saves = { path = "../crates/saves" }
 launcher-schematics = { path = "../crates/schematics" }
@@ -54,6 +55,7 @@ launcher-servers = { path = "../crates/servers" }
 launcher-shortcuts = { path = "../crates/shortcuts" }
 launcher-skins = { path = "../crates/skins" }
 tauri = { version = "2", features = [] }
+dirs = "7"
 tokio = { workspace = true, features = ["macros"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"

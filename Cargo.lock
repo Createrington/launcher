@@ -697,6 +697,7 @@ dependencies = [
 name = "createrington-launcher"
 version = "0.6.3"
 dependencies = [
+ "dirs",
  "launcher-api",
  "launcher-auth",
  "launcher-content",
@@ -704,6 +705,7 @@ dependencies = [
  "launcher-game",
  "launcher-import",
  "launcher-install",
+ "launcher-mcp",
  "launcher-presence",
  "launcher-saves",
  "launcher-schematics",
@@ -2678,6 +2680,14 @@ dependencies = [
  "uuid",
  "windows-sys 0.59.0",
  "zip",
+]
+
+[[package]]
+name = "launcher-mcp"
+version = "0.6.3"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
