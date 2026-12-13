@@ -8,6 +8,7 @@ import type { LauncherJvm } from "./LauncherJvm";
 import type { LauncherUpdates } from "./LauncherUpdates";
 import type { MemorySettings } from "./MemorySettings";
 import type { ParallelDownloadsSetting } from "./ParallelDownloadsSetting";
+import type { Permission } from "./Permission";
 import type { ReduceMotion } from "./ReduceMotion";
 import type { ReleaseLevel } from "./ReleaseLevel";
 import type { StartPage } from "./StartPage";
@@ -109,6 +110,10 @@ export type LauncherValues = {
    * Whether an AI client the player runs may call the launcher's tools. Off until the player turns it on.
    */
   aiClients: boolean;
+  /**
+   * Whether an AI client may read the diagnostic report and the logs. They name the computer, the instances and the settings, so not until the player says so.
+   */
+  aiClientLogs: Permission;
   reduceMotion: ReduceMotion;
   theme: Theme;
   language: Language;

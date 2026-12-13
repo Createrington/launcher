@@ -15,7 +15,7 @@ use crate::{
     java::JavaProbe,
     memory::{self, MemorySettings},
     notices::{LauncherUpdates, Notifications},
-    preferences::{InterfaceScale, Language, Opening, Theme},
+    preferences::{InterfaceScale, Language, Opening, Permission, Theme},
     stored::{self, InstanceSettings, LastView, LauncherSettings, Stored, Write},
 };
 
@@ -211,6 +211,11 @@ impl Settings {
     /// Whether an AI client the player runs may call the launcher's tools. Not until the player turns it on.
     pub async fn serves_ai_clients(&self) -> bool {
         self.read_launcher().await.preferences.ai_clients
+    }
+
+    /// What an AI client may do with the diagnostic report and the logs. Nothing until chosen otherwise.
+    pub async fn ai_client_logs(&self) -> Permission {
+        self.read_launcher().await.preferences.ai_client_logs
     }
 
     /// The colours of the window. Dark until chosen otherwise.

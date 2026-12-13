@@ -122,6 +122,9 @@ plain_settings! {
     verbose_logging: bool = false,
     /// Whether an AI client the player runs may call the launcher's tools. Off until the player turns it on.
     ai_clients: bool = false,
+    /// Whether an AI client may read the diagnostic report and the logs. They name the computer, the instances and the settings, so not until the player says so.
+    #[serde(deserialize_with = "readable")]
+    ai_client_logs: Permission = Permission::default(),
     #[serde(deserialize_with = "readable")]
     reduce_motion: ReduceMotion = ReduceMotion::default(),
     #[serde(deserialize_with = "readable")]
@@ -139,6 +142,17 @@ pub enum StartPage {
     #[default]
     LastOpened,
     Library,
+}
+
+/// What the player lets an AI client do in one area of the launcher: nothing, each time after asking in the window, or without asking.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    #[default]
+    Off,
+    Ask,
+    Allow,
 }
 
 /// Whether the fades and slides of the window play: as the system asks, always reduced, or always played.
