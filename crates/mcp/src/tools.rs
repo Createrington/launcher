@@ -21,7 +21,6 @@ pub(crate) struct Argument {
 
 pub(crate) enum Holds {
     Text,
-    /// A whole number from 0 on.
     Count,
     OneOf(&'static [&'static str]),
 }

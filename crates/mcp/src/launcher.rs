@@ -272,7 +272,6 @@ mod tests {
         }
     }
 
-    /// The main app with nobody signed in.
     struct NoApp;
 
     impl PackSource for NoApp {
@@ -335,7 +334,6 @@ mod tests {
         }
     }
 
-    /// Everything a launcher whose data folder is `root` hands the tools, with the app and the sites out of reach.
     struct Parts {
         settings: Arc<Settings>,
         instances: Instances,
