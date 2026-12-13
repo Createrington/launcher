@@ -180,6 +180,7 @@ msgstr ""
 msgid "{file} is moved to the recycle bin."
 msgstr ""
 
+#: src/components/ai-client-change.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "{fileCount, plural, one {# file, {size} to download} other {# files, {size} to download}}"
 msgstr ""
@@ -188,6 +189,11 @@ msgstr ""
 msgid "{fileName} will be permanently deleted."
 msgstr ""
 
+#: src/components/ai-client-change.tsx
+msgid "{fileName}, for {neededBy}"
+msgstr ""
+
+#: src/components/ai-client-change.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "{fileName}, manual download"
 msgstr ""
@@ -541,6 +547,8 @@ msgid "Active"
 msgstr ""
 
 #. Button: adds an instance
+#. Heading: the files a change adds to an instance
+#: src/components/ai-client-change.tsx
 #: src/pages/library/library-page.tsx
 #: src/pages/modpack/contents/contents-page.tsx
 #: src/pages/skins/skins-page.tsx
@@ -578,6 +586,10 @@ msgstr ""
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Add skin"
+msgstr ""
+
+#: src/lib/settings-search.ts
+msgid "Add, update and switch mods, resource packs and shaders"
 msgstr ""
 
 #: src/pages/modpack/options/options-page.tsx
@@ -661,11 +673,18 @@ msgstr ""
 msgid "All settings are back to their defaults"
 msgstr ""
 
+#. Button: lets AI clients change instances without asking
+#. Button: lets an AI client do what it asked for, this once
 #. Button: lets an AI client do what it asked for, this once
 #. Permission of AI clients: they do it without asking
 #: src/components/ai-client-ask.tsx
+#: src/components/ai-client-change.tsx
 #: src/pages/settings/components/ai-client-rows.tsx
 msgid "Allow"
+msgstr ""
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Allow without asking?"
 msgstr ""
 
 #: src/lib/contents/versions.ts
@@ -674,6 +693,14 @@ msgstr ""
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Also available on {twinSite}."
+msgstr ""
+
+#: src/components/ai-client-change.tsx
+msgid "An AI client asks for these changes. Nothing changes until you allow it."
+msgstr ""
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "An AI client changes the content of your instances without showing you first. A mod is code that runs on your computer."
 msgstr ""
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
@@ -901,6 +928,7 @@ msgstr ""
 msgid "Cache cleared"
 msgstr ""
 
+#: src/components/ai-client-change.tsx
 #: src/components/duplicate-instance-dialog.tsx
 #: src/components/site-search/filters-dialog.tsx
 #: src/components/ui/confirm-dialog.tsx
@@ -938,6 +966,10 @@ msgstr ""
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Categories"
+msgstr ""
+
+#: src/components/ai-client-change.tsx
+msgid "Change the content of {instance}?"
 msgstr ""
 
 #. Heading of the changes a release made
@@ -2355,6 +2387,8 @@ msgid "Instance to replace"
 msgstr ""
 
 #. Group of settings sections that apply to every instance
+#. Setting: what AI clients may do to the player's instances
+#: src/lib/settings-search.ts
 #: src/pages/settings/components/usage-breakdown.tsx
 #: src/pages/settings/settings-dialog.tsx
 #: src/screens/components/sidebar/instance-menu.tsx
@@ -2427,6 +2461,10 @@ msgstr ""
 
 #: src/components/content-detail/content-detail.tsx
 msgid "Issues"
+msgstr ""
+
+#: src/components/ai-client-ask.tsx
+msgid "It asks to change what an instance holds."
 msgstr ""
 
 #: src/lib/jvm.ts
@@ -2640,6 +2678,10 @@ msgstr ""
 
 #: src/lib/settings-search.ts
 msgid "Let AI clients on this computer use the launcher"
+msgstr ""
+
+#: src/components/ai-client-ask.tsx
+msgid "Let an AI client change your instances?"
 msgstr ""
 
 #: src/components/ai-client-ask.tsx
@@ -3188,6 +3230,11 @@ msgstr ""
 msgid "Not a world"
 msgstr ""
 
+#. Heading: the files a change needs and the launcher cannot download
+#: src/components/ai-client-change.tsx
+msgid "Not added"
+msgstr ""
+
 #: src/lib/importing.ts
 msgid "Not in the modpack"
 msgstr ""
@@ -3325,6 +3372,7 @@ msgstr ""
 msgid "Open on {siteName}"
 msgstr ""
 
+#: src/components/ai-client-change.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Open page"
@@ -3370,6 +3418,7 @@ msgstr ""
 msgid "Open the page of {fileName}"
 msgstr ""
 
+#: src/components/ai-client-change.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Open the page of {name}"
 msgstr ""
@@ -3874,6 +3923,7 @@ msgstr ""
 msgid "Replacing removes the old instance with its worlds, settings and screenshots after the import."
 msgstr ""
 
+#: src/components/ai-client-change.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Required"
 msgstr ""
@@ -4641,6 +4691,10 @@ msgstr ""
 msgid "Status"
 msgstr ""
 
+#: src/components/ai-client-change.tsx
+msgid "Stays in the folder"
+msgstr ""
+
 #. Button: stops the running game
 #: src/lib/main-action.ts
 #: src/pages/library/hooks/use-library.ts
@@ -4703,6 +4757,16 @@ msgstr ""
 #. Button: makes this account the active one
 #: src/pages/settings/components/account-rows.tsx
 msgid "Switch"
+msgstr ""
+
+#. Heading: the files a change switches off
+#: src/components/ai-client-change.tsx
+msgid "Switch off"
+msgstr ""
+
+#. Heading: the files a change switches on again
+#: src/components/ai-client-change.tsx
+msgid "Switch on"
 msgstr ""
 
 #. Reduce motion follows the system setting
@@ -5055,6 +5119,8 @@ msgstr ""
 #. Button: installs the offered launcher update
 #. Button: updates the modpack
 #. Button: updates the modpack
+#. Heading: the files a change replaces by newer ones
+#: src/components/ai-client-change.tsx
 #: src/components/content-detail/content-detail.tsx
 #: src/lib/main-action.ts
 #: src/pages/modpack/versions/components/versions-table.tsx

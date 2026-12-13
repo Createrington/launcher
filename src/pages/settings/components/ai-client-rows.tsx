@@ -6,6 +6,7 @@ import {
   SelectValue,
   Switch,
 } from "@createrington/ui";
+import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { i18n, type MessageDescriptor } from "@lingui/core";
 import { msg, t } from "@lingui/core/macro";
@@ -16,6 +17,7 @@ import type { Permission } from "@/lib/ai-clients";
 import { getAiClientConfiguration } from "@/lib/launcher";
 import { SETTINGS } from "@/lib/settings-search";
 import { showFailure } from "@/components/toasts/show";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Hint } from "@/components/ui/hint";
 import { Select } from "@/components/ui/select";
 import {
@@ -132,6 +134,19 @@ function ConfigurationRow() {
 export function AiClientRows() {
   const { draft } = useSettings().form;
   const values = draft.values;
+  const serving = values?.aiClients ?? false;
+  const [confirming, setConfirming] = useState(false);
+
+  function chooseInstances(aiClientInstances: Permission) {
+    if (
+      aiClientInstances === "allow" &&
+      values?.aiClientInstances !== "allow"
+    ) {
+      setConfirming(true);
+      return;
+    }
+    draft.change({ aiClientInstances });
+  }
 
   return (
     <>
@@ -148,15 +163,37 @@ export function AiClientRows() {
         <ConfigurationRow />
       </SettingsSection>
       <SettingsSection title={t`AI client permissions`}>
+        <SettingRow setting={ROWS.aiClientInstances}>
+          <PermissionSelect
+            name={i18n._(ROWS.aiClientInstances.name)}
+            value={values?.aiClientInstances ?? "ask"}
+            serving={serving}
+            onChoose={chooseInstances}
+          />
+        </SettingRow>
         <SettingRow setting={ROWS.aiClientLogs}>
           <PermissionSelect
             name={i18n._(ROWS.aiClientLogs.name)}
             value={values?.aiClientLogs ?? "off"}
-            serving={values?.aiClients ?? false}
+            serving={serving}
             onChoose={(aiClientLogs) => draft.change({ aiClientLogs })}
           />
         </SettingRow>
       </SettingsSection>
+      <ConfirmDialog
+        open={confirming}
+        title={t`Allow without asking?`}
+        description={t`An AI client changes the content of your instances without showing you first. A mod is code that runs on your computer.`}
+        confirmLabel={t({
+          message: "Allow",
+          comment: "Button: lets AI clients change instances without asking",
+        })}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          draft.change({ aiClientInstances: "allow" });
+        }}
+      />
     </>
   );
 }

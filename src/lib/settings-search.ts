@@ -223,6 +223,14 @@ export const SETTINGS = {
       hint: msg`Add it to the MCP servers of your AI client`,
       words: ["AI", "Model Context Protocol", "command", "JSON", "copy"],
     },
+    aiClientInstances: {
+      name: msg({
+        message: "Instances",
+        comment: "Setting: what AI clients may do to the player's instances",
+      }),
+      hint: msg`Add, update and switch mods, resource packs and shaders`,
+      words: ["AI", "permission", "content", "install"],
+    },
     aiClientLogs: {
       name: msg`Logs and diagnostics`,
       words: ["AI", "permission", "crash", "report", "troubleshooting"],
