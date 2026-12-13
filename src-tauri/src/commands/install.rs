@@ -5,7 +5,7 @@ use launcher_install::{
 };
 use tauri::{AppHandle, State};
 
-use super::{instance_if_none_running, instance_if_not_running, remove_replaced, tidy_shared};
+use super::{remove_replaced, tidy_shared};
 use crate::notify::{self, Purpose};
 
 async fn with_replaced_removed(mut outcome: InstallOutcome, app: &AppHandle) -> InstallOutcome {
@@ -24,7 +24,7 @@ pub(crate) async fn install_start(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = game.instance_if_not_running(&instance, &instances).await?;
     let result = installers
         .of(&instance)
         .modpack()
@@ -48,7 +48,7 @@ pub(crate) async fn install_release(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = game.instance_if_not_running(&instance, &instances).await?;
     let installer = installers.of(&instance);
     let result = installer
         .modpack()
@@ -69,7 +69,7 @@ pub(crate) async fn install_newest(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = game.instance_if_not_running(&instance, &instances).await?;
     let result = installers
         .of(&instance)
         .modpack()
@@ -90,7 +90,7 @@ pub(crate) async fn install_repair(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<InstallOutcome, InstallFailure> {
-    let instance = instance_if_none_running(&instance, &instances, &game).await?;
+    let instance = game.instance_if_none_running(&instance, &instances).await?;
     let no_game = || match game.is_any_running() {
         true => Err(InstallError::GameRunning),
         false => Ok(()),

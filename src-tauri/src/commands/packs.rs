@@ -8,7 +8,7 @@ use launcher_install::{
 };
 use tauri::{AppHandle, State};
 
-use super::{instance_if_not_running, page_of, remove_instance, site_of};
+use super::{page_of, remove_instance, site_of};
 
 #[tauri::command]
 pub(crate) async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
@@ -128,7 +128,7 @@ pub(crate) async fn pack_remove(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = game.instance_if_not_running(&instance, &instances).await?;
     Ok(remove_instance(&instance, &app).await?)
 }
 

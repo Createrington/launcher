@@ -19,6 +19,7 @@ mod command_line;
 mod diagnostics;
 mod follow;
 mod found;
+mod gates;
 mod launch;
 mod log_files;
 mod run;

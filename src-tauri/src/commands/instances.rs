@@ -11,7 +11,7 @@ use launcher_install::{
 use launcher_saves::{Saves, SavesError};
 use tauri::{AppHandle, State};
 
-use super::{instance_if_not_running, site_of};
+use super::site_of;
 use crate::{error::OpenFailure, open};
 
 #[tauri::command]
@@ -98,7 +98,7 @@ pub(crate) async fn instance_duplicate(
     game: State<'_, Game>,
     saves: State<'_, Saves>,
 ) -> Result<Instance, InstallFailure> {
-    let original = instance_if_not_running(&instance, &instances, &game).await?;
+    let original = game.instance_if_not_running(&instance, &instances).await?;
     let _worlds = saves
         .hold(&original, || game.is_running(&instance))
         .map_err(|error| match error {

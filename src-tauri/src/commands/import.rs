@@ -9,7 +9,7 @@ use launcher_import::{
 use launcher_install::{InstallError, Installers, InstanceId, Instances};
 use tauri::{AppHandle, Manager, State};
 
-use super::{instance_if_not_running, remove_replaced, site_of};
+use super::{remove_replaced, site_of};
 
 fn roots(launcher: Launcher) -> Result<Roots, ImportError> {
     Roots::of_user().ok_or_else(|| ImportError::Unreadable {
@@ -111,7 +111,7 @@ pub(crate) async fn import_carry(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), ImportFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = game.instance_if_not_running(&instance, &instances).await?;
     let replaced = installers.of(&instance).carrying().run().await?;
     Ok(remove_replaced(replaced.as_ref(), &app).await?)
 }
