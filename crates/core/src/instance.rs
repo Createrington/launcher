@@ -51,6 +51,7 @@ struct Handover {
 enum Reply {
     Answer(String),
     Refused,
+    TooLong,
 }
 
 /// What another process of this folder's owner wants from the running launcher.
@@ -72,8 +73,17 @@ impl Question {
         &self.text
     }
 
+    /// An answer longer than an asker reads is not sent: the asker is told so in its place, and so is the caller.
     pub fn answer(self, answer: String) -> io::Result<()> {
-        reply(&self.stream, &Reply::Answer(answer))
+        let written = serde_json::to_vec(&Reply::Answer(answer))?;
+        if exceeds(&written, ANSWER_MAX_BYTES) {
+            reply(&self.stream, &Reply::TooLong)?;
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the answer is longer than an asker reads",
+            ));
+        }
+        write_within(&self.stream, &written, ANSWER_TIMEOUT)
     }
 }
 
@@ -84,6 +94,10 @@ pub enum AskError {
     NotRunning,
     #[error("the running launcher did not accept the question")]
     Refused,
+    #[error("the question is longer than the running launcher reads")]
+    QuestionTooLong,
+    #[error("the answer is longer than an asker reads")]
+    AnswerTooLong,
     #[error("the running launcher could not be asked: {0}")]
     Io(#[from] io::Error),
 }
@@ -190,47 +204,51 @@ pub fn ask(dir: &Path, question: &str, within: Duration) -> Result<String, AskEr
 fn ask_once(dir: &Path, question: &str, within: Duration) -> Result<String, AskError> {
     let port = read_port(&dir.join(PORT_FILE)).ok_or(AskError::NotRunning)?;
     let token = fs::read_to_string(dir.join(TOKEN_FILE)).map_err(|_| AskError::NotRunning)?;
+    let handover = serde_json::to_vec(&Handover {
+        token: token.trim().to_owned(),
+        args: Vec::new(),
+        question: Some(question.to_owned()),
+    })
+    .map_err(io::Error::from)?;
+    // The launcher reads no further, and what it cannot read it takes for a launcher that was started again.
+    if exceeds(&handover, ARGS_MAX_BYTES) {
+        return Err(AskError::QuestionTooLong);
+    }
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let stream =
         TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| AskError::NotRunning)?;
-    send(
-        &stream,
-        &Handover {
-            token: token.trim().to_owned(),
-            args: Vec::new(),
-            question: Some(question.to_owned()),
-        },
-    )?;
+    write_within(&stream, &handover, ARGS_TIMEOUT)?;
     let bytes = read_all(&stream, ANSWER_MAX_BYTES, within)?;
     // Nothing, or something that is no reply, came from a program that took the port of a launcher that is gone.
     match serde_json::from_slice(&bytes) {
         Ok(Reply::Answer(answer)) => Ok(answer),
         Ok(Reply::Refused) => Err(AskError::Refused),
+        Ok(Reply::TooLong) => Err(AskError::AnswerTooLong),
         Err(_) => Err(AskError::NotRunning),
     }
 }
 
 fn send_args(stream: TcpStream, token: &str, args: &[String]) -> io::Result<()> {
-    send(
-        &stream,
-        &Handover {
-            token: token.to_owned(),
-            args: args.to_vec(),
-            question: None,
-        },
-    )
+    let handover = Handover {
+        token: token.to_owned(),
+        args: args.to_vec(),
+        question: None,
+    };
+    write_within(&stream, &serde_json::to_vec(&handover)?, ARGS_TIMEOUT)
 }
 
-fn send(mut stream: &TcpStream, handover: &Handover) -> io::Result<()> {
-    stream.set_write_timeout(Some(ARGS_TIMEOUT))?;
-    stream.write_all(&serde_json::to_vec(handover)?)?;
+fn reply(stream: &TcpStream, reply: &Reply) -> io::Result<()> {
+    write_within(stream, &serde_json::to_vec(reply)?, ANSWER_TIMEOUT)
+}
+
+fn write_within(mut stream: &TcpStream, bytes: &[u8], within: Duration) -> io::Result<()> {
+    stream.set_write_timeout(Some(within))?;
+    stream.write_all(bytes)?;
     stream.shutdown(Shutdown::Write)
 }
 
-fn reply(mut stream: &TcpStream, reply: &Reply) -> io::Result<()> {
-    stream.set_write_timeout(Some(ANSWER_TIMEOUT))?;
-    stream.write_all(&serde_json::to_vec(reply)?)?;
-    stream.shutdown(Shutdown::Write)
+fn exceeds(bytes: &[u8], most: u64) -> bool {
+    u64::try_from(bytes.len()).map_or(true, |length| length > most)
 }
 
 fn read_all(stream: &TcpStream, most: u64, within: Duration) -> io::Result<Vec<u8>> {
@@ -474,6 +492,48 @@ mod tests {
             ask_once(&dir, "anything", WITHIN),
             Err(AskError::Refused)
         ));
+        drop(serving.join().unwrap());
+    }
+
+    #[test]
+    fn a_question_longer_than_the_launcher_reads_is_never_sent() {
+        let dir = Scratch::new("asked-too-much");
+        let running = first(&dir);
+        let long = "a".repeat(usize::try_from(ARGS_MAX_BYTES).unwrap());
+
+        assert!(matches!(
+            ask(&dir, &long, WITHIN),
+            Err(AskError::QuestionTooLong)
+        ));
+
+        let fits = "a".repeat(long.len() - 200);
+        let serving = answering(running, |question| question.len().to_string());
+        assert_eq!(ask(&dir, &fits, WITHIN).unwrap(), fits.len().to_string());
+        drop(serving.join().unwrap());
+    }
+
+    #[test]
+    fn an_answer_longer_than_an_asker_reads_is_told_as_that() {
+        let dir = Scratch::new("answered-too-much");
+        let (told, heard) = mpsc::channel();
+        let running = first(&dir);
+        let serving = thread::spawn(move || {
+            running
+                .wait_for_second(move |second| {
+                    if let Second::Asked(question) = second {
+                        let long = "a".repeat(usize::try_from(ANSWER_MAX_BYTES).unwrap());
+                        told.send(question.answer(long).is_err()).unwrap();
+                    }
+                })
+                .unwrap();
+            running
+        });
+
+        assert!(matches!(
+            ask(&dir, "anything", WITHIN),
+            Err(AskError::AnswerTooLong)
+        ));
+        assert!(heard.recv_timeout(WITHIN).unwrap());
         drop(serving.join().unwrap());
     }
 
