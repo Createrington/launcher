@@ -16,7 +16,8 @@ use crate::{
     tools::{Tool, TOOLS},
 };
 
-const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+// 2025-03-26 is left out: it alone makes a server take several messages as one batch.
+const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2024-11-05"];
 const SERVER_NAME: &str = "createrington-launcher";
 const INSTRUCTIONS: &str = "Tools of the Createrington Launcher, a Minecraft launcher on the player's computer. They answer only while the launcher is open. The player decides in the launcher's settings what an AI client may do, so a tool may be missing, and the launcher may ask the player before it answers.";
 const MOST_AT_ONCE: usize = 8;
@@ -506,6 +507,50 @@ mod tests {
             *answer_to(json!(3)),
             json!({ "jsonrpc": "2.0", "id": 3, "result": {} })
         );
+    }
+
+    #[test]
+    fn a_client_of_every_version_the_launcher_speaks_is_greeted_in_it_lists_the_tools_and_calls_one(
+    ) {
+        for version in VERSIONS {
+            let greeting = json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": version,
+                    "capabilities": {},
+                    "clientInfo": { "name": "client", "version": "1" },
+                },
+            });
+            let input = [
+                greeting.to_string(),
+                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.to_owned(),
+            ];
+            let greeted = served(&input.join("\n"), 2, &Launcher::answering(unasked));
+            assert_eq!(greeted[0]["result"]["protocolVersion"], version);
+            let tools = greeted[1]["result"]["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), TOOLS.len(), "{version}");
+
+            let called = served(
+                r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"instances_list","arguments":{}}}"#,
+                1,
+                &Launcher::answering(|call, _| Answer::Done(json!(call.name))),
+            );
+            assert_eq!(called[0]["result"]["isError"], false, "{version}");
+            assert_eq!(called[0]["result"]["content"][0]["text"], "instances_list");
+        }
+    }
+
+    #[test]
+    fn a_version_whose_messages_come_in_batches_is_not_one_the_launcher_speaks() {
+        let answers = served(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
+            1,
+            &Launcher::answering(unasked),
+        );
+        assert_eq!(answers[0]["result"]["protocolVersion"], VERSIONS[0]);
     }
 
     #[test]
