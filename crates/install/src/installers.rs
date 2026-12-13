@@ -150,20 +150,28 @@ impl Installers {
         Ok(self.shared.releases().await?.offered().to_vec())
     }
 
-    /// The versions of a loader an instance for Minecraft `minecraft_version` can be made with, the stable ones first and each group the newest first: NeoForge and Forge as their Mavens publish them for that Minecraft version, Fabric and Quilt as their meta servers list them (a version of those runs on every Minecraft version the server has mappings for).
+    /// The versions of a loader an instance for Minecraft `minecraft_version` can be made with, the stable ones first and each group the newest first: NeoForge and Forge as their Mavens publish them for that Minecraft version, Fabric and Quilt as their meta servers list them (a version of those runs on every Minecraft version the server has mappings for). None for a Minecraft version the loader has nothing for; a Minecraft version that does not exist, or is too old for the launcher, fails as that.
     pub async fn loader_versions(
         &self,
         kind: LoaderKind,
         minecraft_version: &str,
     ) -> Result<Vec<LoaderVersion>, InstallError> {
         let shared = &self.shared;
-        kind.family()
+        let versions = kind
+            .family()
             .versions(
                 &shared.downloader,
                 shared.loaders.url(kind),
                 minecraft_version,
             )
-            .await
+            .await?;
+        if versions.is_empty() {
+            // Without Mojang's list nobody can tell a mistyped version from one without a loader: then it stays none.
+            if let Ok(releases) = shared.releases().await {
+                releases.check(minecraft_version)?;
+            }
+        }
+        Ok(versions)
     }
 
     /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.
