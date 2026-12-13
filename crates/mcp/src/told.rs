@@ -2,6 +2,7 @@
 
 use launcher_api::{ContentFile, PackFolder, Pagination, ProjectHit};
 use launcher_content::ProjectDetails;
+use launcher_game::{CrashReport, LogFile, LogLines};
 use launcher_install::{
     ContentHits, ContentItem, ContentOrigin, ContentUpdateRows, ContentVersions, Instance,
     LoaderVersion, Origin, PackHits, PackState, PackVersions,
@@ -11,6 +12,7 @@ use serde_json::{json, Map, Value};
 use crate::asked::Kind;
 
 const DESCRIPTION_MOST_LETTERS: usize = 20_000;
+const MOST_CRASH_REPORTS: usize = 10;
 
 /// The value without the keys that hold nothing, which a model would read for no gain.
 pub(crate) fn without_nulls(value: Value) -> Value {
@@ -38,6 +40,7 @@ pub(crate) fn instance(instance: &Instance, state: Option<&PackState>, running: 
     json!({
         "id": instance.id,
         "name": instance.name,
+        "folder": instance.folder().to_string_lossy(),
         "from": from,
         "modpack_project_id": modpack_project_id,
         "modpack_version": state.and_then(|state| state.installed.as_ref()),
@@ -264,6 +267,55 @@ pub(crate) fn loader_versions(versions: &[LoaderVersion]) -> Value {
         .collect()
 }
 
+/// Where a log or a crash report lies, how large it is and how old. `now` is the moment its age counts back from, in seconds since 1970.
+pub(crate) fn log_file(file: &LogFile, now: u64) -> Value {
+    json!({
+        "file": file.path.to_string_lossy(),
+        "size_bytes": file.bytes,
+        "written_seconds_ago": file.written.map(|written| now.saturating_sub(written)),
+    })
+}
+
+/// Lines of a log or of a crash report, with where they lie in it.
+pub(crate) fn lines(lines: &LogLines) -> Value {
+    let (first, last) = lines.span.unzip();
+    json!({
+        "lines_in_file": lines.lines_in_all,
+        "lines_matching": lines.matching,
+        "first_line": first,
+        "last_line": last,
+        "line_cut": lines.line_cut.then_some(true),
+        "start_left_out": lines.start_left_out.then_some(true),
+        "text": lines.text,
+    })
+}
+
+/// The newest crash reports of an instance, as `reports` orders them.
+pub(crate) fn crash_reports<'a>(
+    reports: impl IntoIterator<Item = &'a CrashReport>,
+    now: u64,
+) -> Value {
+    reports
+        .into_iter()
+        .take(MOST_CRASH_REPORTS)
+        .map(|report| {
+            with(
+                log_file(&report.file, now),
+                "name",
+                report.name.clone().into(),
+            )
+        })
+        .collect()
+}
+
+/// `told` with every field of `more`.
+pub(crate) fn joined(mut told: Value, more: Value) -> Value {
+    if let (Value::Object(fields), Value::Object(more)) = (&mut told, more) {
+        fields.extend(more);
+    }
+    told
+}
+
 fn paged(named: &str, items: Vec<Value>, pagination: &Pagination) -> Map<String, Value> {
     let mut told = Map::new();
     told.insert(named.to_owned(), Value::Array(items));
@@ -273,7 +325,7 @@ fn paged(named: &str, items: Vec<Value>, pagination: &Pagination) -> Map<String,
     told
 }
 
-fn with(mut told: Value, name: &str, held: Value) -> Value {
+pub(crate) fn with(mut told: Value, name: &str, held: Value) -> Value {
     if let Value::Object(fields) = &mut told {
         fields.insert(name.to_owned(), held);
     }
@@ -339,6 +391,56 @@ mod tests {
                 "installed": "mods/sodium.jar",
             })
         );
+    }
+
+    #[test]
+    fn a_file_is_told_by_where_it_lies_and_its_lines_with_where_they_lie_in_it() {
+        let file = LogFile {
+            path: "logs/game.log".into(),
+            bytes: 700,
+            written: Some(1_000),
+        };
+        let read = LogLines {
+            lines_in_all: 40,
+            span: Some((31, 40)),
+            text: "the end".into(),
+            ..LogLines::default()
+        };
+        assert_eq!(
+            without_nulls(joined(log_file(&file, 1_090), lines(&read))),
+            json!({
+                "file": "logs/game.log",
+                "size_bytes": 700,
+                "written_seconds_ago": 90,
+                "lines_in_file": 40,
+                "first_line": 31,
+                "last_line": 40,
+                "text": "the end",
+            })
+        );
+
+        let found = LogLines {
+            span: None,
+            matching: Some(0),
+            line_cut: true,
+            start_left_out: true,
+            ..read
+        };
+        assert_eq!(
+            without_nulls(lines(&found)),
+            json!({
+                "lines_in_file": 40,
+                "lines_matching": 0,
+                "line_cut": true,
+                "start_left_out": true,
+                "text": "the end",
+            })
+        );
+        let later = LogFile {
+            written: Some(2_000),
+            ..file
+        };
+        assert_eq!(log_file(&later, 1_090)["written_seconds_ago"], 0);
     }
 
     #[test]

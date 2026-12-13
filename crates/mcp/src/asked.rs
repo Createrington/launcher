@@ -67,6 +67,8 @@ pub(crate) enum Asked {
     MinecraftVersions(Nothing),
     LoaderVersions(LoaderOf),
     Diagnostics(Nothing),
+    GameLog(LogOf),
+    CrashReport(ReportOf),
 }
 
 impl Asked {
@@ -169,6 +171,53 @@ pub(crate) struct PackFiles {
 pub(crate) struct LoaderOf {
     pub(crate) loader: LoaderKind,
     pub(crate) minecraft_version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LogOf {
+    pub(crate) instance: InstanceId,
+    #[serde(default)]
+    pub(crate) run: Option<Run>,
+    #[serde(default)]
+    pub(crate) lines: Option<u32>,
+    #[serde(default)]
+    pub(crate) from_line: Option<u32>,
+    #[serde(default)]
+    pub(crate) containing: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReportOf {
+    pub(crate) instance: InstanceId,
+    #[serde(default)]
+    pub(crate) name: Option<String>,
+    #[serde(default)]
+    pub(crate) lines: Option<u32>,
+    #[serde(default)]
+    pub(crate) from_line: Option<u32>,
+    #[serde(default)]
+    pub(crate) containing: Option<String>,
+}
+
+/// A run of the game whose output the launcher keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Run {
+    Last,
+    Previous,
+}
+
+impl Run {
+    pub(crate) const NAMES: &'static [&'static str] = &["last", "previous"];
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Last => "last",
+            Self::Previous => "previous",
+        }
+    }
 }
 
 /// The sites a tool asks. A closed list, where `ProjectSource` keeps any name.
