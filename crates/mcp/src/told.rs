@@ -325,7 +325,7 @@ fn paged(named: &str, items: Vec<Value>, pagination: &Pagination) -> Map<String,
     told
 }
 
-pub(crate) fn with(mut told: Value, name: &str, held: Value) -> Value {
+fn with(mut told: Value, name: &str, held: Value) -> Value {
     if let Value::Object(fields) = &mut told {
         fields.insert(name.to_owned(), held);
     }

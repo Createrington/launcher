@@ -362,7 +362,6 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
     }
 }
 
-// `None` for a call that names no lines: it is told where the file lies and reads it itself.
 fn lines_asked(
     lines: Option<u32>,
     from_line: Option<u32>,
