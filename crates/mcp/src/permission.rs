@@ -13,7 +13,6 @@ pub enum ToolArea {
 }
 
 impl ToolArea {
-    /// What the player's rules say about the area.
     pub(crate) const fn permission(self, rules: &AiClientRules) -> Permission {
         match self {
             Self::Logs => rules.logs,
