@@ -114,6 +114,10 @@ export type LauncherValues = {
    * Whether an AI client may read the diagnostic report and the logs. They name the computer, the instances and the settings, so not until the player says so.
    */
   aiClientLogs: Permission;
+  /**
+   * Whether an AI client may change what the instances hold. Asked each time until the player chooses otherwise.
+   */
+  aiClientInstances: Permission;
   reduceMotion: ReduceMotion;
   theme: Theme;
   language: Language;

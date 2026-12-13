@@ -8,6 +8,8 @@ publish.workspace = true
 workspace = true
 
 [features]
+# What another crate's tests need of a game that never starts.
+testing = []
 bindings = [
   "dep:ts-rs",
   "launcher-api/bindings",

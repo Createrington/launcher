@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::{
     asked::{content_loader, Answer, Asked, Call, Nothing, Question, Run, Said, Site},
-    permission::{Needs, Player, ToolArea, Verdict},
+    permission::{Asking, Needs, Player, Verdict},
     told,
     tools::{Tool, TOOLS},
 };
@@ -31,9 +31,9 @@ const NO_SUCH_REPORT: &str =
 pub(crate) const LINES_UNASKED: u32 = 200;
 pub(crate) const MOST_LINES: u32 = 1000;
 
-type Asking<'a, A> = Remembering<'a, launcher_content::Site<'a, &'a A>>;
+type AskedSite<'a, A> = Remembering<'a, launcher_content::Site<'a, &'a A>>;
 
-struct Unanswered(String);
+pub(crate) struct Unanswered(pub(crate) String);
 
 impl From<InstallError> for Unanswered {
     fn from(error: InstallError) -> Self {
@@ -76,19 +76,20 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
     }
 
     // `None` once the player lets the call through.
-    async fn refusal_of(
+    pub(crate) async fn refusal_of(
         &self,
         name: &str,
-        area: ToolArea,
+        asking: Asking,
         rules: &AiClientRules,
     ) -> Option<&'static str> {
+        let area = asking.area;
         match area.permission(rules) {
             Permission::Allow => None,
             Permission::Off => {
                 log::info!("an AI client called {name}, which the player keeps off, refused");
                 Some(area.turned_off())
             }
-            Permission::Ask => match self.player.asked(area).await {
+            Permission::Ask => match self.player.asked(asking).await {
                 Verdict::Allowed => {
                     log::info!("the player allowed an AI client to call {name}");
                     None
@@ -123,13 +124,23 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
                 return Answer::Failed(format!("The arguments of {name} are not right: {why}."));
             }
         };
-        if let Needs::Permission(area) = tool.needs {
-            if let Some(refusal) = self.refusal_of(&name, area, &rules).await {
-                return Answer::Failed(refusal.to_owned());
-            }
+        let refusal = match tool.needs {
+            Needs::Nothing => None,
+            Needs::Permission(area) => self.refusal_of(&name, Asking::about(area), &rules).await,
+            // Its own question comes with the plan, once there is one. A tool the player keeps off is refused before anything is worked out.
+            Needs::PlanAllowed(area) => match area.permission(&rules) {
+                Permission::Off => {
+                    log::info!("an AI client called {name}, which the player keeps off, refused");
+                    Some(area.turned_off())
+                }
+                Permission::Ask | Permission::Allow => None,
+            },
+        };
+        if let Some(refusal) = refusal {
+            return Answer::Failed(refusal.to_owned());
         }
         log::info!("an AI client called {name}");
-        match self.answered(asked).await {
+        match self.answered(asked, &rules).await {
             Ok(told) => Answer::Done(told::without_nulls(told)),
             Err(Unanswered(why)) => {
                 log::info!("the call of {name} by an AI client has no answer: {why}");
@@ -138,8 +149,9 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
         }
     }
 
-    async fn answered(&self, asked: Asked) -> Result<Value, Unanswered> {
+    async fn answered(&self, asked: Asked, rules: &AiClientRules) -> Result<Value, Unanswered> {
         match asked {
+            Asked::ContentChange(change) => self.content_changed(change, rules).await,
             Asked::InstancesList(Nothing {}) => Ok(self.instances().await?),
             Asked::InstanceContents(of) => {
                 let installer = self.installer(&of.instance).await?;
@@ -339,11 +351,11 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
         Ok(self.installers.of(&self.instances.find(instance).await?))
     }
 
-    fn curseforge(&self) -> Curseforge<&'a A> {
+    pub(crate) fn curseforge(&self) -> Curseforge<&'a A> {
         Curseforge::with_key(self.app, Arc::clone(self.curseforge_key))
     }
 
-    fn asking(&self, site: Site) -> Asking<'a, A> {
+    pub(crate) fn asking(&self, site: Site) -> AskedSite<'a, A> {
         self.searches.remembering(match site {
             Site::Curseforge => launcher_content::Site::Curseforge(self.curseforge()),
             Site::Modrinth => launcher_content::Site::Modrinth(self.modrinth),
@@ -354,9 +366,9 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
 fn withheld_by(rules: &AiClientRules) -> Vec<String> {
     TOOLS
         .iter()
-        .filter(|tool| match tool.needs {
-            Needs::Permission(area) => area.permission(rules) == Permission::Off,
-            Needs::Nothing => false,
+        .filter(|tool| {
+            let area = tool.needs.area();
+            area.is_some_and(|area| area.permission(rules) == Permission::Off)
         })
         .map(|tool| tool.name.to_owned())
         .collect()
@@ -393,10 +405,14 @@ mod tests {
         future::Future,
         path::Path,
         pin::Pin,
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Mutex,
+        },
     };
 
     use super::*;
+    use crate::{change::ChangeShown, permission::ToolArea};
     use launcher_api::{
         ApiError, AppSession, Build, ContentCategory, ContentFile, ContentFileBatch, ContentFiles,
         ContentFingerprints, ContentKind, ContentProjectDetails, ContentProjects, ContentQuery,
@@ -501,11 +517,13 @@ mod tests {
     struct Says {
         verdict: Verdict,
         asked: AtomicUsize,
+        shown: Mutex<Option<ChangeShown>>,
     }
 
     impl Player for Says {
-        async fn asked(&self, _: ToolArea) -> Verdict {
+        async fn asked(&self, asking: Asking) -> Verdict {
             self.asked.fetch_add(1, Ordering::Relaxed);
+            *self.shown.lock().unwrap() = asking.change;
             self.verdict
         }
     }
@@ -544,6 +562,7 @@ mod tests {
                 player: Says {
                     verdict: Verdict::Declined,
                     asked: AtomicUsize::new(0),
+                    shown: Mutex::new(None),
                 },
                 installers: Installers::new(root, instances.clone(), app, sites).unwrap(),
                 game: Game::new(Arc::clone(&settings), root.join("logs")),
@@ -585,6 +604,18 @@ mod tests {
                 ..PreferencesChange::default()
             })
             .await;
+        }
+
+        async fn let_instances(&self, permission: Permission) {
+            self.choose(PreferencesChange {
+                ai_client_instances: Some(permission),
+                ..PreferencesChange::default()
+            })
+            .await;
+        }
+
+        fn shown(&self) -> Option<ChangeShown> {
+            self.player.shown.lock().unwrap().clone()
         }
 
         async fn let_logs(&self, permission: Permission) {
@@ -694,7 +725,11 @@ mod tests {
 
     #[test]
     fn every_tool_of_an_area_is_withheld_or_told_by_the_one_rule_of_that_area() {
-        let rules = |logs| AiClientRules { served: true, logs };
+        let rules = |logs| AiClientRules {
+            served: true,
+            logs,
+            instances: Permission::Ask,
+        };
         let of_logs: Vec<String> = TOOLS
             .iter()
             .filter(|tool| tool.needs == Needs::Permission(ToolArea::Logs))
@@ -934,5 +969,143 @@ mod tests {
             parts.answered(&shaders.to_string()).await,
             Answer::Done(json!([]))
         );
+    }
+
+    struct Held {
+        parts: Parts,
+        instance: launcher_install::Instance,
+        _root: Scratch,
+    }
+
+    impl Held {
+        /// A launcher with AI clients on and an instance that holds one mod, put there by hand.
+        async fn with_a_mod(name: &str) -> Self {
+            let root = Scratch::new(name);
+            let parts = Parts::in_folder(&root);
+            parts.turn_on().await;
+            let instance = parts.instances.list().await.unwrap().remove(0);
+            let mods = instance.folder().join("mods");
+            std::fs::create_dir_all(&mods).unwrap();
+            std::fs::write(mods.join("sodium.jar"), "jar").unwrap();
+            Self {
+                parts,
+                instance,
+                _root: root,
+            }
+        }
+
+        fn change(&self, change: Value) -> String {
+            let mut arguments = change;
+            arguments["instance"] = json!(self.instance.id);
+            json!({ "name": "content_change", "arguments": arguments }).to_string()
+        }
+
+        fn switch_off(&self) -> String {
+            self.change(json!({ "switch_off": ["mods/sodium.jar"] }))
+        }
+
+        fn is_switched_off(&self) -> bool {
+            let mods = self.instance.folder().join("mods");
+            !mods.join("sodium.jar").exists() && mods.join("sodium.jar.disabled").exists()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_is_refused_where_the_window_refuses_it_and_before_the_player_is_asked() {
+        let held = Held::with_a_mod("mcp-change-gates").await;
+        let parts = &held.parts;
+
+        let unmanaged = parts.failed(&held.switch_off()).await;
+        assert_eq!(unmanaged, InstallError::ContentUnmanaged.to_string());
+
+        parts.settings.manage_content(&held.instance).await;
+        let running = parts.game.counted_as_running(&held.instance.id);
+        let playing = parts.failed(&held.switch_off()).await;
+        assert_eq!(playing, InstallError::GameRunning.to_string());
+        drop(running);
+
+        assert_eq!(parts.times_asked(), 0);
+        assert!(!held.is_switched_off());
+    }
+
+    #[tokio::test]
+    async fn a_change_runs_only_once_the_player_allowed_the_plan_they_were_shown() {
+        let mut held = Held::with_a_mod("mcp-change-asked").await;
+        held.parts.settings.manage_content(&held.instance).await;
+
+        let declined = held.parts.failed(&held.switch_off()).await;
+        assert_eq!(declined, DECLINED);
+        assert!(!held.is_switched_off());
+        let shown = held.parts.shown().unwrap();
+        assert_eq!(shown.instance, held.instance.name);
+        assert_eq!(shown.switched_off.len(), 1);
+        assert_eq!(shown.switched_off[0].file_name, "sodium.jar");
+        assert!(shown.added.is_empty() && shown.switched_on.is_empty());
+
+        held.parts.player.verdict = Verdict::Unanswered;
+        assert_eq!(held.parts.failed(&held.switch_off()).await, UNANSWERED);
+        assert!(!held.is_switched_off());
+
+        held.parts.player.verdict = Verdict::Allowed;
+        let Answer::Done(told) = held.parts.answered(&held.switch_off()).await else {
+            panic!("the change is not made");
+        };
+        assert_eq!(told["changed"], true);
+        assert_eq!(told["switched_off"], json!(["mods/sodium.jar"]));
+        assert_eq!(told["failed"], json!([]));
+        assert!(held.is_switched_off());
+        assert_eq!(held.parts.times_asked(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_change_is_withheld_while_off_and_runs_unasked_once_the_player_allows_the_area() {
+        let held = Held::with_a_mod("mcp-change-rule").await;
+        let parts = &held.parts;
+        parts.settings.manage_content(&held.instance).await;
+
+        parts.let_instances(Permission::Off).await;
+        let off = parts.failed(&held.switch_off()).await;
+        assert_eq!(off, ToolArea::Instances.turned_off());
+        let withheld = parts.said(r#""tools""#).await.withheld.unwrap();
+        assert!(withheld.contains(&"content_change".to_owned()));
+        assert!(!held.is_switched_off());
+
+        parts.let_instances(Permission::Allow).await;
+        let Answer::Done(told) = parts.answered(&held.switch_off()).await else {
+            panic!("the change is not made");
+        };
+        assert_eq!(told["switched_off"], json!(["mods/sodium.jar"]));
+        assert!(held.is_switched_off());
+        assert_eq!(parts.times_asked(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_change_that_changes_nothing_or_names_what_is_not_there_asks_nobody() {
+        let held = Held::with_a_mod("mcp-change-nothing").await;
+        let parts = &held.parts;
+        parts.settings.manage_content(&held.instance).await;
+
+        let on_already = held.change(json!({ "switch_on": ["mods/sodium.jar"] }));
+        let Answer::Done(told) = parts.answered(&on_already).await else {
+            panic!("a file that is on already is no failure");
+        };
+        assert_eq!(told["changed"], false);
+
+        let empty = parts.failed(&held.change(json!({}))).await;
+        assert_eq!(empty, "The call names no change.");
+        let missing = held.change(json!({ "switch_off": ["mods/none.jar"] }));
+        assert!(parts.failed(&missing).await.contains("mods/none.jar"));
+        let stale = held.change(json!({ "update": ["mods/sodium.jar"] }));
+        assert!(parts.failed(&stale).await.contains("no update on offer"));
+        let many: Vec<String> = (0..=crate::change::MOST_CHANGES)
+            .map(|at| format!("mods/{at}.jar"))
+            .collect();
+        let over = parts
+            .failed(&held.change(json!({ "switch_off": many })))
+            .await;
+        assert!(over.contains("51"), "{over}");
+
+        assert_eq!(parts.times_asked(), 0);
+        assert!(!held.is_switched_off());
     }
 }

@@ -144,6 +144,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
                 verbose_logging: Some(true),
                 ai_clients: Some(true),
                 ai_client_logs: Some(Permission::Ask),
+                ai_client_instances: Some(Permission::Allow),
                 reduce_motion: Some(ReduceMotion::Off),
                 theme: Some(Theme::System),
                 language: Some(serde_json::from_value(serde_json::json!("sk")).unwrap()),
@@ -229,6 +230,8 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
     written.as_object_mut().unwrap().remove("aiClients");
     assert_eq!(written["aiClientLogs"].take(), "ask");
     written.as_object_mut().unwrap().remove("aiClientLogs");
+    assert_eq!(written["aiClientInstances"].take(), "allow");
+    written.as_object_mut().unwrap().remove("aiClientInstances");
     assert_eq!(
         written,
         serde_json::json!({
@@ -341,6 +344,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
                 verbose_logging: Some(false),
                 ai_clients: Some(false),
                 ai_client_logs: Some(Permission::Off),
+                ai_client_instances: Some(Permission::Ask),
                 reduce_motion: Some(ReduceMotion::System),
                 theme: Some(Theme::Dark),
                 language: Some(Language::default()),
@@ -1126,11 +1130,12 @@ async fn the_window_gets_every_launcher_setting_in_one_flat_record_defaults_incl
 
     let fields = sent.as_object().unwrap();
     assert!(!fields.contains_key("preferences"));
-    assert_eq!(fields.len(), 40);
+    assert_eq!(fields.len(), 41);
     assert_eq!(sent["discordPresence"], true);
     assert_eq!(sent["discordShowsServer"], false);
     assert_eq!(sent["theme"], "dark");
     assert_eq!(sent["aiClientLogs"], "off");
+    assert_eq!(sent["aiClientInstances"], "ask");
     assert_eq!(sent["language"], "en");
     assert_eq!(sent["whilePlaying"], "minimised");
     assert_eq!(sent["windowSize"], serde_json::Value::Null);

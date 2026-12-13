@@ -125,6 +125,9 @@ plain_settings! {
     /// Whether an AI client may read the diagnostic report and the logs. They name the computer, the instances and the settings, so not until the player says so.
     #[serde(deserialize_with = "readable")]
     ai_client_logs: Permission = Permission::default(),
+    /// Whether an AI client may change what the instances hold. Asked each time until the player chooses otherwise.
+    #[serde(deserialize_with = "readable")]
+    ai_client_instances: Permission = Permission::Ask,
     #[serde(deserialize_with = "readable")]
     reduce_motion: ReduceMotion = ReduceMotion::default(),
     #[serde(deserialize_with = "readable")]

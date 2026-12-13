@@ -1,4 +1,4 @@
-use launcher_api::{ContentKind, ContentLoader, ContentSort};
+use launcher_api::{ContentKind, ContentLoader, ContentSort, ProjectSource};
 use launcher_install::{InstanceId, LoaderKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -69,6 +69,7 @@ pub(crate) enum Asked {
     Diagnostics(Nothing),
     GameLog(LogOf),
     CrashReport(ReportOf),
+    ContentChange(ContentChange),
 }
 
 impl Asked {
@@ -201,6 +202,29 @@ pub(crate) struct ReportOf {
     pub(crate) containing: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContentChange {
+    pub(crate) instance: InstanceId,
+    #[serde(default)]
+    pub(crate) add: Vec<Added>,
+    #[serde(default)]
+    pub(crate) update: Vec<String>,
+    #[serde(default)]
+    pub(crate) switch_off: Vec<String>,
+    #[serde(default)]
+    pub(crate) switch_on: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Added {
+    pub(crate) site: Site,
+    pub(crate) project_id: String,
+    #[serde(default)]
+    pub(crate) file_id: Option<String>,
+}
+
 /// A run of the game whose output the launcher keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -230,6 +254,14 @@ pub(crate) enum Site {
 
 impl Site {
     pub(crate) const NAMES: &'static [&'static str] = &["curseforge", "modrinth"];
+
+    pub(crate) const fn of(source: &ProjectSource) -> Option<Self> {
+        match source {
+            ProjectSource::Curseforge => Some(Self::Curseforge),
+            ProjectSource::Modrinth => Some(Self::Modrinth),
+            ProjectSource::Other(_) => None,
+        }
+    }
 }
 
 /// What an instance holds besides its game. A closed list, where `ContentKind` keeps any name and knows modpacks.

@@ -61,6 +61,7 @@ const STORED: LauncherValues = {
   verboseLogging: false,
   aiClients: false,
   aiClientLogs: "off",
+  aiClientInstances: "ask",
   interfaceScale: { percent: 100, min: 75, max: 150, step: 5 },
   reduceMotion: "system",
   theme: "dark",

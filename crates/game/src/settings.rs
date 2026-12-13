@@ -61,6 +61,8 @@ pub struct AiClientRules {
     pub served: bool,
     /// What an AI client may do with the diagnostic report and the logs. Nothing until chosen otherwise.
     pub logs: Permission,
+    /// What an AI client may do to the instances: add, update and switch their content.
+    pub instances: Permission,
 }
 
 /// The settings of the launcher and of each instance, as their files hold them: one file for the launcher, one in the folder of every instance that has a setting of its own. Every read and every change of those files goes through here.
@@ -223,6 +225,7 @@ impl Settings {
         AiClientRules {
             served: preferences.ai_clients,
             logs: preferences.ai_client_logs,
+            instances: preferences.ai_client_instances,
         }
     }
 
