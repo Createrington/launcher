@@ -73,7 +73,6 @@ impl<W: Write> Client<W> {
         output.flush()
     }
 
-    /// Takes a request that is answered on a thread of its own. `None` while as many wait as are taken at once.
     fn begin(&self, id: &Value) -> Option<Arc<AtomicBool>> {
         let mut waiting = locked(&self.waiting);
         if waiting.len() >= MOST_AT_ONCE {
@@ -96,14 +95,14 @@ impl<W: Write> Client<W> {
         }
     }
 
-    /// Ends a request `begin` took. Whether the client still reads an answer to it: one that took it back, or is gone, does not.
-    fn is_still_asked(&self, id: &Value, given_up: &AtomicBool) -> bool {
+    fn end(&self, id: &Value) {
         locked(&self.waiting).remove(&id.to_string());
-        !given_up.load(Ordering::Relaxed)
     }
 
     fn called(&self, id: Value, given_up: &AtomicBool, heard: Heard) -> io::Result<()> {
-        if !self.is_still_asked(&id, given_up) {
+        self.end(&id);
+        // A client that took its call back, or is gone, reads no answer to it.
+        if given_up.load(Ordering::Relaxed) {
             return Ok(());
         }
         self.write(&result(id, tool_result(heard.answer)))?;
@@ -114,11 +113,22 @@ impl<W: Write> Client<W> {
     }
 
     fn listing(&self, id: Value, given_up: &AtomicBool, launcher: &impl Reached) -> io::Result<()> {
-        let listed = self.listed(launcher);
-        if !self.is_still_asked(&id, given_up) {
+        // Without a launcher to ask, every tool is told: a call then says that the launcher is not open.
+        let withheld = launcher.withheld().unwrap_or_default();
+        self.end(&id);
+        if given_up.load(Ordering::Relaxed) {
             return Ok(());
         }
-        self.write(&result(id, listed))
+        let tools: Vec<Value> = TOOLS
+            .iter()
+            .filter(|tool| !tool.is_among(&withheld))
+            .map(Tool::listed)
+            .collect();
+        // Held across the write: what is remembered as told is the list the client reads last.
+        let mut told = locked(&self.withheld_when_listed);
+        self.write(&result(id, json!({ "tools": tools })))?;
+        *told = Some(withheld);
+        Ok(())
     }
 
     fn lists_other_than(&self, now: Vec<String>) -> bool {
@@ -130,18 +140,6 @@ impl<W: Write> Client<W> {
             }
             _ => false,
         }
-    }
-
-    fn listed(&self, launcher: &impl Reached) -> Value {
-        // Without a launcher to ask, every tool is told: a call then says that the launcher is not open.
-        let withheld = launcher.withheld().unwrap_or_default();
-        let tools: Vec<Value> = TOOLS
-            .iter()
-            .filter(|tool| !tool.is_among(&withheld))
-            .map(Tool::listed)
-            .collect();
-        *locked(&self.withheld_when_listed) = Some(withheld);
-        json!({ "tools": tools })
     }
 }
 
@@ -624,6 +622,55 @@ mod tests {
         let never_listed =
             Launcher::answering(|_, _| Answer::Done(json!([]))).withholding(Some(&[DIAGNOSTICS]));
         assert_eq!(served(&format!("{CALL}\n"), 1, &never_listed).len(), 1);
+    }
+
+    #[test]
+    fn a_listing_the_client_takes_back_is_not_remembered_as_what_it_was_told() {
+        let line = |id: usize, method: &str, params: Value| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
+        };
+        let withheld = Arc::new(Mutex::new(Some(names(&[DIAGNOSTICS]))));
+        let launcher = Launcher {
+            called: |_: &Call, _: &AtomicBool| {
+                // Time for the listing that was taken back to end before this call does: it is what must leave no trace.
+                thread::sleep(Duration::from_millis(30));
+                Answer::Done(json!([]))
+            },
+            withheld: Arc::clone(&withheld),
+        };
+        let written = Written::default();
+        let (send, client) = Fed::by();
+        let answers = |count: usize| until("the answers", || written.lines().len() >= count);
+
+        thread::scope(|scope| {
+            let serving = scope.spawn(|| serve(client, written.clone(), "1.2.3", &launcher));
+            send.send(line(1, "tools/list", json!({}))).unwrap();
+            answers(1);
+            {
+                // No listing is answered while this is held, so the second one is taken back before it is.
+                let mut allowed_meanwhile = locked(&withheld);
+                *allowed_meanwhile = Some(Vec::new());
+                send.send(line(2, "tools/list", json!({}))).unwrap();
+                let taken_back = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 2 } });
+                send.send(taken_back.to_string()).unwrap();
+                send.send(line(3, "ping", json!({}))).unwrap();
+                answers(2);
+            }
+            send.send(line(4, "tools/call", json!({ "name": "instances_list" })))
+                .unwrap();
+            answers(4);
+            drop(send);
+            serving.join().unwrap().unwrap();
+        });
+
+        let answers = written.lines();
+        assert_eq!(answers.len(), 4);
+        assert_eq!(answers[1]["id"], 3);
+        assert_eq!(answers[2]["id"], 4);
+        assert_eq!(
+            answers[3],
+            json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" })
+        );
     }
 
     #[test]
