@@ -407,11 +407,10 @@ mod tests {
     fn a_number_a_description_names_is_the_one_the_launcher_keeps_to() {
         let described = |tool: &str| Tool::named(tool).unwrap().description;
 
-        let letters = LINES_MOST_LETTERS.to_string();
-        let (thousands, rest) = letters.split_at(letters.len() - 3);
-        let letters = format!("{thousands},{rest} letters at most");
+        let letters = format!("{LINES_MOST_LETTERS} letters at most");
         for tool in ["game_log", "crash_report"] {
-            assert!(described(tool).contains(&letters), "{tool}");
+            let ungrouped = described(tool).replace(',', "");
+            assert!(ungrouped.contains(&letters), "{tool}");
         }
         assert!(LINES.description.contains(&format!("up to {MOST_LINES}")));
         assert!(FROM_LINE
