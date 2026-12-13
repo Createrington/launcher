@@ -19,6 +19,8 @@ use crate::{
     hooks::Hook,
     java::JavaProblem,
     jvm_settings::{JavaSetting, JvmContext},
+    log_lines::{LinesAsked, LinesFrom},
+    mask::Mask,
     overridable::Choice,
     stored::LastView,
     target::Target,
@@ -1697,4 +1699,46 @@ async fn a_run_seen_to_its_end_leaves_no_note_and_neither_does_one_that_never_st
     assert!(game.find_run().is_none());
     assert!(!dir.join(NOTE).exists());
     assert!(!game.is_any_running());
+}
+
+#[tokio::test]
+async fn the_output_of_the_last_run_and_of_the_one_before_is_read_by_lines() {
+    let dir = Scratch::new("run-log-lines");
+    let instance = instance_in(&dir).await;
+    let game = game_in(&dir);
+    let mask = Mask::of(Vec::new());
+    let last_two = || LinesAsked {
+        from: LinesFrom::End,
+        most: 2,
+        containing: None,
+    };
+
+    let none = game.log_lines(&instance, Run::Last, last_two(), &mask);
+    assert_eq!(none.await.unwrap(), None);
+
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join(LOG), "started\nloading\nstopping\n").unwrap();
+    let last = game
+        .log_lines(&instance, Run::Last, last_two(), &mask)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(last.text, "loading\nstopping");
+    assert_eq!(last.span, Some((2, 3)));
+    assert_eq!(last.lines_in_all, 3);
+    let file = game.log_file(&instance, Run::Last).await.unwrap().unwrap();
+    assert_eq!(file.path, logs.join(LOG));
+    assert_eq!(file.bytes, 25);
+    assert_eq!(game.log_file(&instance, Run::Previous).await.unwrap(), None);
+
+    let before = game.log_lines(&instance, Run::Previous, last_two(), &mask);
+    assert_eq!(before.await.unwrap(), None);
+    std::fs::write(logs.join(PREVIOUS_LOG), "the run before\n").unwrap();
+    let before = game
+        .log_lines(&instance, Run::Previous, last_two(), &mask)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(before.text, "the run before");
 }

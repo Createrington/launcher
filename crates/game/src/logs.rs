@@ -4,12 +4,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_install::Instance;
 use serde::Serialize;
 
 /// Where the game keeps its own logs in an instance, the sessions before the last one archived.
 pub(crate) const GAME_LOGS_DIR: &str = "logs";
 const ARCHIVED_LOG_SUFFIX: &str = ".log.gz";
 const ROTATED_LOG_SUFFIXES: [&str; 2] = [".log", ".bak"];
+
+/// The folder the game of an instance writes its own logs to: the log of its last session and the earlier ones.
+pub fn game_logs_folder(instance: &Instance) -> PathBuf {
+    instance.folder().join(GAME_LOGS_DIR)
+}
 
 /// What the log folder holds, in bytes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
