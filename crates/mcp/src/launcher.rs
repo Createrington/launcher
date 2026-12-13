@@ -28,8 +28,8 @@ const NO_EARLIER_LOG: &str =
 const NO_REPORT: &str = "The game has left no crash report in this instance.";
 const NO_SUCH_REPORT: &str =
     "This instance has no crash report of that name. game_log lists the ones it has.";
-const LINES_UNASKED: u32 = 200;
-const MOST_LINES: u32 = 1000;
+pub(crate) const LINES_UNASKED: u32 = 200;
+pub(crate) const MOST_LINES: u32 = 1000;
 
 type Asking<'a, A> = Remembering<'a, launcher_content::Site<'a, &'a A>>;
 

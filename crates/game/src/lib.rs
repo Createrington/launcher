@@ -43,7 +43,7 @@ pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
 pub use java::{JavaInfo, JavaProblem};
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
-pub use log_lines::{LinesAsked, LinesFrom, LogFile, LogLines};
+pub use log_lines::{LinesAsked, LinesFrom, LogFile, LogLines, LINES_MOST_LETTERS};
 pub use logs::{game_logs_folder, LogsUsage};
 pub use mask::Mask;
 pub use memory::MemorySettings;
