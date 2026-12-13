@@ -615,6 +615,10 @@ msgid "Adventure"
 msgstr "Adventure"
 
 #: src/pages/settings/components/ai-client-rows.tsx
+msgid "AI client permissions"
+msgstr "AI client permissions"
+
+#: src/pages/settings/components/ai-client-rows.tsx
 msgid "AI clients"
 msgstr "AI clients"
 
@@ -656,6 +660,13 @@ msgstr "All rights reserved"
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "All settings are back to their defaults"
 msgstr "All settings are back to their defaults"
+
+#. Button: lets an AI client do what it asked for, this once
+#. Permission of AI clients: they do it without asking
+#: src/components/ai-client-ask.tsx
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Allow"
+msgstr "Allow"
 
 #: src/lib/contents/versions.ts
 msgid "Alpha"
@@ -740,6 +751,11 @@ msgstr "Applying"
 #: src/pages/skins/components/arms-toggle.tsx
 msgid "Arms"
 msgstr "Arms"
+
+#. Permission of AI clients: the launcher asks the player first
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Ask"
+msgstr "Ask"
 
 #: src/pages/settings/components/preferences-rows.tsx
 msgid "Ask first"
@@ -1676,6 +1692,10 @@ msgstr "Diagnostic info"
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Diagnostic info saved"
 msgstr "Diagnostic info saved"
+
+#: src/lib/settings-search.ts
+msgid "Diagnostic report and logs"
+msgstr "Diagnostic report and logs"
 
 #: src/screens/hooks/use-crash-notice.ts
 msgid "Diagnostics"
@@ -2626,6 +2646,10 @@ msgstr "Leftover downloads"
 msgid "Let AI clients on this computer use the launcher"
 msgstr "Let AI clients on this computer use the launcher"
 
+#: src/components/ai-client-ask.tsx
+msgid "Let an AI client read your logs?"
+msgstr "Let an AI client read your logs?"
+
 #: src/components/site-search/filters-dialog.tsx
 msgid "LGPL 3.0 or later"
 msgstr "LGPL 3.0 or later"
@@ -2702,6 +2726,10 @@ msgstr "Log folder"
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Logs"
 msgstr "Logs"
+
+#: src/lib/settings-search.ts
+msgid "Logs and diagnostics"
+msgstr "Logs and diagnostics"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Loop"
@@ -3211,8 +3239,10 @@ msgstr "Nothing to remove"
 msgid "Notifications"
 msgstr "Notifications"
 
+#. Permission of AI clients: they cannot do it
 #. State of a switch an instance sets
 #: src/lib/settings.ts
+#: src/pages/settings/components/ai-client-rows.tsx
 msgid "Off"
 msgstr "Off"
 
@@ -4727,6 +4757,10 @@ msgstr "The base layer is hidden. Select it to paint."
 msgid "The CurseForge app is not installed."
 msgstr "The CurseForge app is not installed."
 
+#: src/components/ai-client-ask.tsx
+msgid "The diagnostic report and the logs name your computer, your instances and your settings. They go to the service behind the AI client."
+msgstr "The diagnostic report and the logs name your computer, your instances and your settings. They go to the service behind the AI client."
+
 #: src/screens/components/stop-game-dialog.tsx
 msgid "The game closes immediately. Progress since the last autosave will be lost."
 msgstr "The game closes immediately. Progress since the last autosave will be lost."
@@ -4909,6 +4943,10 @@ msgstr "Trying again"
 #: src/pages/settings/components/integrations-rows.tsx
 msgid "Turn on Rich Presence first"
 msgstr "Turn on Rich Presence first"
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Turn on the MCP server first"
+msgstr "Turn on the MCP server first"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Turn the left arm"

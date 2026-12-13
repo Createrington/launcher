@@ -223,6 +223,11 @@ export const SETTINGS = {
       hint: msg`Add it to the MCP servers of your AI client`,
       words: ["AI", "Model Context Protocol", "command", "JSON", "copy"],
     },
+    aiClientLogs: {
+      name: msg`Logs and diagnostics`,
+      hint: msg`Diagnostic report and logs`,
+      words: ["AI", "permission", "crash", "report", "troubleshooting"],
+    },
   }),
   storage: settingsOf("storage", {
     usage: {

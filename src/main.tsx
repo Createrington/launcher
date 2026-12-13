@@ -4,6 +4,7 @@ import React from "react";
 import { flushSync } from "react-dom";
 import ReactDOM, { type Root } from "react-dom/client";
 import App from "@/app";
+import { AiClientAsk } from "@/components/ai-client-ask";
 import { Announcer } from "@/components/announcer";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Toasts } from "@/components/toasts/toasts";
@@ -46,6 +47,7 @@ function show() {
           <App />
         </ErrorBoundary>
         <Toasts />
+        <AiClientAsk />
         <Announcer />
       </I18nProvider>
     </React.StrictMode>,

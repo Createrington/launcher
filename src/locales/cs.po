@@ -615,6 +615,10 @@ msgid "Adventure"
 msgstr ""
 
 #: src/pages/settings/components/ai-client-rows.tsx
+msgid "AI client permissions"
+msgstr ""
+
+#: src/pages/settings/components/ai-client-rows.tsx
 msgid "AI clients"
 msgstr ""
 
@@ -655,6 +659,13 @@ msgstr ""
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "All settings are back to their defaults"
+msgstr ""
+
+#. Button: lets an AI client do what it asked for, this once
+#. Permission of AI clients: they do it without asking
+#: src/components/ai-client-ask.tsx
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Allow"
 msgstr ""
 
 #: src/lib/contents/versions.ts
@@ -739,6 +750,11 @@ msgstr ""
 
 #: src/pages/skins/components/arms-toggle.tsx
 msgid "Arms"
+msgstr ""
+
+#. Permission of AI clients: the launcher asks the player first
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Ask"
 msgstr ""
 
 #: src/pages/settings/components/preferences-rows.tsx
@@ -1675,6 +1691,10 @@ msgstr ""
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Diagnostic info saved"
+msgstr ""
+
+#: src/lib/settings-search.ts
+msgid "Diagnostic report and logs"
 msgstr ""
 
 #: src/screens/hooks/use-crash-notice.ts
@@ -2626,6 +2646,10 @@ msgstr ""
 msgid "Let AI clients on this computer use the launcher"
 msgstr ""
 
+#: src/components/ai-client-ask.tsx
+msgid "Let an AI client read your logs?"
+msgstr ""
+
 #: src/components/site-search/filters-dialog.tsx
 msgid "LGPL 3.0 or later"
 msgstr ""
@@ -2701,6 +2725,10 @@ msgstr ""
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Logs"
+msgstr ""
+
+#: src/lib/settings-search.ts
+msgid "Logs and diagnostics"
 msgstr ""
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
@@ -3211,8 +3239,10 @@ msgstr ""
 msgid "Notifications"
 msgstr ""
 
+#. Permission of AI clients: they cannot do it
 #. State of a switch an instance sets
 #: src/lib/settings.ts
+#: src/pages/settings/components/ai-client-rows.tsx
 msgid "Off"
 msgstr ""
 
@@ -4727,6 +4757,10 @@ msgstr ""
 msgid "The CurseForge app is not installed."
 msgstr ""
 
+#: src/components/ai-client-ask.tsx
+msgid "The diagnostic report and the logs name your computer, your instances and your settings. They go to the service behind the AI client."
+msgstr ""
+
 #: src/screens/components/stop-game-dialog.tsx
 msgid "The game closes immediately. Progress since the last autosave will be lost."
 msgstr ""
@@ -4908,6 +4942,10 @@ msgstr ""
 
 #: src/pages/settings/components/integrations-rows.tsx
 msgid "Turn on Rich Presence first"
+msgstr ""
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Turn on the MCP server first"
 msgstr ""
 
 #: src/lib/skin-model/paint-labels.ts
