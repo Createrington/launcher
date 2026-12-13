@@ -289,6 +289,16 @@ impl<'a> ContentAdding<'a> {
         self.installer.run(run).await
     }
 
+    /// Whether the file a plan installs is the one it would take the place of: the installed file of the project has the same bytes, by SHA-1, switched on or off. Installing such a plan changes nothing.
+    pub async fn is_in_place(self, plan: &ContentPlan) -> bool {
+        let Some(path) = &plan.replaces else {
+            return false;
+        };
+        let installed = self.installer.instance.folder().join(path);
+        let held = Sha1::of_file(&installed).await;
+        held.is_ok_and(|held| held.to_string() == plan.file.sha1)
+    }
+
     /// Installs what a plan the player was shown and allowed names, and nothing else. It plans again as `content_install` does and refuses with `ContentPlanChanged`, before anything is fetched, when a file it would now install was not among the ones of `shown` with `chosen`, by ID and SHA-1, or when it would take the place of another file. A dependency that got into the instance since is no change: less is installed than was shown, never more.
     pub async fn content_install_as_shown(
         self,

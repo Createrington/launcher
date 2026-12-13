@@ -772,6 +772,7 @@ async fn a_shown_plan_is_installed_as_it_was_shown() {
         .await
         .unwrap();
     let chosen = ["prickle".to_owned()];
+    assert!(!installer.adding().is_in_place(&shown).await);
 
     let installed = installer
         .adding()
@@ -782,6 +783,14 @@ async fn a_shown_plan_is_installed_as_it_was_shown() {
         installed.installed,
         ["mods/sodium-2.jar", "mods/prickle.jar"]
     );
+
+    let held = installer
+        .adding()
+        .content_plan(&modrinth, "sodium-v2", None)
+        .await
+        .unwrap();
+    assert_eq!(held.replaces.as_deref(), Some("mods/sodium-2.jar"));
+    assert!(installer.adding().is_in_place(&held).await);
 
     let again = installer
         .adding()

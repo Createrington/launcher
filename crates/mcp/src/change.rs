@@ -104,6 +104,7 @@ struct Planned {
     shown: ChangeShown,
     planned: HashSet<String>,
     unfit: Vec<String>,
+    already_there: Vec<Value>,
     elsewhere: Vec<Value>,
 }
 
@@ -207,6 +208,7 @@ impl Planned {
             .collect();
         json!({
             "not_added": manual,
+            "already_there": self.already_there,
             "same_file_elsewhere": self.elsewhere,
             "required_but_unavailable": self.unfit,
         })
@@ -338,6 +340,13 @@ impl<A: PackSource + AppContent, P: Player> Launcher<'_, A, P> {
             }
         }
         for (site, mut plan) in plans {
+            if installer.adding().is_in_place(&plan).await {
+                planned.already_there.push(json!({
+                    "name": plan.project.name,
+                    "path": plan.replaces,
+                }));
+                continue;
+            }
             plan.look_elsewhere(self.modrinth).await;
             planned.install(site, plan);
         }
