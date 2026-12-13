@@ -225,7 +225,6 @@ export const SETTINGS = {
     },
     aiClientLogs: {
       name: msg`Logs and diagnostics`,
-      hint: msg`Diagnostic report and logs`,
       words: ["AI", "permission", "crash", "report", "troubleshooting"],
     },
   }),

@@ -1693,10 +1693,6 @@ msgstr "Infos de diagnostic"
 msgid "Diagnostic info saved"
 msgstr "Infos de diagnostic enregistrées"
 
-#: src/lib/settings-search.ts
-msgid "Diagnostic report and logs"
-msgstr ""
-
 #: src/screens/hooks/use-crash-notice.ts
 msgid "Diagnostics"
 msgstr "Diagnostics"

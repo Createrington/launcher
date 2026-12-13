@@ -1693,10 +1693,6 @@ msgstr "Diagnostické informácie"
 msgid "Diagnostic info saved"
 msgstr "Diagnostické informácie uložené"
 
-#: src/lib/settings-search.ts
-msgid "Diagnostic report and logs"
-msgstr ""
-
 #: src/screens/hooks/use-crash-notice.ts
 msgid "Diagnostics"
 msgstr "Diagnostika"
