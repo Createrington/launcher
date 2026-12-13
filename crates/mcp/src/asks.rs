@@ -9,7 +9,10 @@ use std::{
 use serde::Serialize;
 use tokio::{sync::oneshot, time::timeout};
 
-use crate::permission::{Player, ToolArea, Verdict};
+use crate::{
+    change::ChangeShown,
+    permission::{Asking, Player, ToolArea, Verdict},
+};
 
 /// How long a question waits in the window before the AI client is told the player did not answer.
 pub(crate) const PLAYER_ANSWERS_WITHIN: Duration = Duration::from_secs(300);
@@ -21,6 +24,8 @@ pub(crate) const PLAYER_ANSWERS_WITHIN: Duration = Duration::from_secs(300);
 pub struct ClientAsk {
     pub id: u32,
     pub area: ToolArea,
+    /// What the call would change, for a call that changes something.
+    pub change: Option<ChangeShown>,
 }
 
 struct Waiting {
@@ -99,11 +104,12 @@ impl Drop for TakenBack<'_> {
 }
 
 impl Player for Asks {
-    async fn asked(&self, area: ToolArea) -> Verdict {
+    async fn asked(&self, asking: Asking) -> Verdict {
         let (answer, answered) = oneshot::channel();
         let ask = ClientAsk {
             id: self.next.fetch_add(1, Ordering::Relaxed),
-            area,
+            area: asking.area,
+            change: asking.change,
         };
         // Dropped with this future: a question whose asker left, or that waited its time out, leaves the window.
         let _taken_back = TakenBack {
@@ -144,7 +150,7 @@ mod tests {
 
     async fn asking(asks: &Arc<Asks>) -> tokio::task::JoinHandle<Verdict> {
         let asks = Arc::clone(asks);
-        let asking = tokio::spawn(async move { asks.asked(ToolArea::Logs).await });
+        let asking = tokio::spawn(async move { asks.asked(Asking::about(ToolArea::Logs)).await });
         tokio::task::yield_now().await;
         asking
     }
@@ -203,7 +209,8 @@ mod tests {
     async fn a_question_nobody_answers_in_time_is_unanswered_and_leaves_the_window() {
         let (asks, heard) = heard_within(Duration::from_millis(20));
 
-        assert_eq!(asks.asked(ToolArea::Logs).await, Verdict::Unanswered);
+        let asked = asks.asked(Asking::about(ToolArea::Logs)).await;
+        assert_eq!(asked, Verdict::Unanswered);
 
         assert_eq!(asks.waiting(), []);
         assert_eq!(heard.try_iter().last().unwrap(), []);

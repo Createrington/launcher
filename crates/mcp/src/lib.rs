@@ -2,6 +2,7 @@
 
 mod asked;
 mod asks;
+mod change;
 mod configuration;
 mod launcher;
 mod permission;
@@ -12,8 +13,9 @@ mod tools;
 
 pub use asked::{Answer, Call};
 pub use asks::{Asks, ClientAsk};
+pub use change::{ChangeShown, EntryShown, FileShown, ManualShown, UpdateShown};
 pub use configuration::{configuration_of, ARGUMENT};
 pub use launcher::Launcher;
-pub use permission::{Player, ToolArea, Verdict};
+pub use permission::{Asking, Player, ToolArea, Verdict};
 pub use protocol::{serve, Heard, Reached};
 pub use relay::{answer_while_starting, unless_the_asker_leaves, Relay};

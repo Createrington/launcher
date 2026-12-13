@@ -19,6 +19,7 @@ mod command_line;
 mod diagnostics;
 mod follow;
 mod found;
+mod gates;
 mod launch;
 mod log_files;
 mod run;
@@ -190,6 +191,12 @@ impl Game {
         };
         run.stop.notify_one();
         true
+    }
+
+    /// Counts the game of this instance as running until the answer is dropped: for a test of what a running game holds off.
+    #[cfg(feature = "testing")]
+    pub fn counted_as_running(&self, id: &InstanceId) -> impl Sized + '_ {
+        self.claim(id).map(|(playing, _)| playing)
     }
 
     fn claim(&self, id: &InstanceId) -> Option<(Playing<'_>, Arc<Notify>)> {

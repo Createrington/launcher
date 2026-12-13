@@ -3,4 +3,4 @@
 /**
  * An area of the launcher the player rules on for AI clients: nothing, each time after asking, or without asking.
  */
-export type ToolArea = "logs";
+export type ToolArea = "logs" | "instances";

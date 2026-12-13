@@ -94,6 +94,7 @@ export type LauncherChange = {
   verboseLogging?: boolean;
   aiClients?: boolean;
   aiClientLogs?: Permission;
+  aiClientInstances?: Permission;
   reduceMotion?: ReduceMotion;
   theme?: Theme;
   language?: Language;

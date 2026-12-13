@@ -112,6 +112,9 @@ pub enum AskError {
     Io(#[from] io::Error),
 }
 
+// `on_second` answers a question on this thread. In a debug build an answer that changes content needs more than the 2 MiB a thread gets by default, which ends the launcher.
+const SECOND_STACK: usize = 16 * 1024 * 1024;
+
 impl Running {
     /// Blocks until another process connects on the same folder, then hands `on_second` what it sent: the arguments of a launcher that was started again, or a question. It is read on a thread of its own and within `ARGS_TIMEOUT` for all of it, so a sender that takes its time keeps no later one waiting. Arguments and a question count only from a sender that read this launcher's token from the folder, which only the folder's owner can: a question from any other sender is refused and `on_second` is not called, and any other sender, one that sent nothing and one that did not finish in time hand over no arguments and only bring the window forward.
     pub fn wait_for_second(
@@ -122,6 +125,7 @@ impl Running {
         let token = self.token.clone();
         thread::Builder::new()
             .name("second-launcher".to_owned())
+            .stack_size(SECOND_STACK)
             .spawn(move || {
                 if let Some(second) = read_second(stream, &token) {
                     on_second(second);

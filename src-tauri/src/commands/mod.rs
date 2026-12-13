@@ -28,7 +28,7 @@ use std::sync::Arc;
 use launcher_api::{ContentPage, ProjectSource, CONTENT_PAGE_SIZE};
 use launcher_auth::Auth;
 use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Remembering, Searches, Site};
-use launcher_game::{Game, GameError, Settings};
+use launcher_game::{Game, GameError};
 use launcher_install::{InstallError, Installers, Instance, InstanceId, Instances};
 use launcher_saves::Saves;
 use launcher_shortcuts::Icons;
@@ -37,40 +37,6 @@ use tauri::{AppHandle, Manager};
 /// Whether the launcher is at something of an instance or a world that its end would cut off: a run of an instance, or a change of a world.
 pub(crate) fn is_work_on(app: &AppHandle) -> bool {
     app.state::<Installers>().is_any_run_on() || app.state::<Saves>().is_any_changing()
-}
-
-async fn instance_if_not_running(
-    id: &InstanceId,
-    instances: &Instances,
-    game: &Game,
-) -> Result<Instance, InstallError> {
-    if game.is_running(id) {
-        return Err(InstallError::GameRunning);
-    }
-    instances.find(id).await
-}
-
-async fn instance_if_content_may_change(
-    id: &InstanceId,
-    app: &AppHandle,
-) -> Result<Instance, InstallError> {
-    let instance =
-        instance_if_not_running(id, &app.state::<Instances>(), &app.state::<Game>()).await?;
-    app.state::<Arc<Settings>>()
-        .check_content_management(&instance)
-        .await?;
-    Ok(instance)
-}
-
-async fn instance_if_none_running(
-    id: &InstanceId,
-    instances: &Instances,
-    game: &Game,
-) -> Result<Instance, InstallError> {
-    if game.is_any_running() {
-        return Err(InstallError::GameRunning);
-    }
-    instances.find(id).await
 }
 
 async fn remove_instance(instance: &Instance, app: &AppHandle) -> Result<(), InstallError> {
@@ -91,8 +57,10 @@ async fn remove_replaced(
         return Ok(());
     };
     let removed = async {
-        let instance =
-            instance_if_not_running(id, &app.state::<Instances>(), &app.state::<Game>()).await?;
+        let instance = app
+            .state::<Game>()
+            .instance_if_not_running(id, &app.state::<Instances>())
+            .await?;
         remove_instance(&instance, app).await
     };
     match removed.await {

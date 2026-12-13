@@ -77,6 +77,7 @@ const STORED: LauncherValues = {
   verboseLogging: false,
   aiClients: false,
   aiClientLogs: "off",
+  aiClientInstances: "ask",
   interfaceScale: { percent: 100, min: 75, max: 150, step: 5 },
   reduceMotion: "system",
   theme: "dark",
@@ -519,6 +520,48 @@ describe("SettingsDialog", () => {
     await waitFor(() =>
       expect(backend.argsOf("launcher_settings_save")).toEqual([
         { change: { aiClients: true, aiClientLogs: "ask" } },
+      ]),
+    );
+  });
+
+  test("letting AI clients change instances without asking is confirmed first", async () => {
+    const { user, backend } = renderWith(<Settings section="integrations" />, {
+      launcher_settings_get: { ...STORED, aiClients: true },
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+      ai_client_configuration: AI_CLIENT_CONFIGURATION,
+      launcher_settings_save: {
+        ...STORED,
+        aiClients: true,
+        aiClientInstances: "allow",
+      },
+    });
+    const instances = await screen.findByRole("combobox", {
+      name: "Instances",
+    });
+    expect(instances.textContent).toBe("Ask");
+
+    await user.click(instances);
+    await user.click(screen.getByRole("option", { name: "Allow" }));
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Allow without asking?",
+    });
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(instances.textContent).toBe("Ask");
+
+    await user.click(instances);
+    await user.click(screen.getByRole("option", { name: "Allow" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Allow",
+      }),
+    );
+    expect(instances.textContent).toBe("Allow");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(backend.argsOf("launcher_settings_save")).toEqual([
+        { change: { aiClientInstances: "allow" } },
       ]),
     );
   });

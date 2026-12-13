@@ -11,6 +11,8 @@ use crate::{
 };
 
 const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
+// What a change downloads comes on top of the time its plan and the player's answer take.
+const CHANGED_WITHIN: Duration = Duration::from_secs(600);
 const TOOLS_TOLD_WITHIN: Duration = Duration::from_secs(5);
 const ASKER_LOOKED_FOR_EVERY: Duration = Duration::from_secs(1);
 const NOT_OPEN: &str =
@@ -68,6 +70,7 @@ impl Reached for Relay {
 fn answered_within(call: &Call) -> Duration {
     match Tool::named(&call.name).map(|tool| tool.needs) {
         Some(Needs::Permission(_)) => ANSWERED_WITHIN + PLAYER_ANSWERS_WITHIN,
+        Some(Needs::PlanAllowed(_)) => ANSWERED_WITHIN + PLAYER_ANSWERS_WITHIN + CHANGED_WITHIN,
         Some(Needs::Nothing) | None => ANSWERED_WITHIN,
     }
 }

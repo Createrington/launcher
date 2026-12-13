@@ -8,7 +8,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-bindings = ["dep:ts-rs"]
+bindings = ["dep:ts-rs", "launcher-api/bindings"]
 
 [dependencies]
 launcher-api = { path = "../api" }
@@ -23,5 +23,6 @@ tokio = { workspace = true, features = ["macros", "sync", "time"] }
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+launcher-game = { path = "../game", features = ["testing"] }
 launcher-testing = { path = "../testing" }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

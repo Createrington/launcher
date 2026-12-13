@@ -678,3 +678,126 @@ async fn a_file_offered_as_the_same_is_installed_as_the_one_that_carries_the_has
     );
     assert!(!instance.join("mods/culling-first.jar").exists());
 }
+
+#[tokio::test]
+async fn a_shown_plan_installs_what_it_named_and_nothing_a_site_names_since() {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-add-as-shown").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let sodium = |content: FakeContent| {
+        content
+            .project("sodium", "sodium", ContentKind::Mod)
+            .project("lithium", "lithium", ContentKind::Mod)
+            .file(
+                &site,
+                "sodium",
+                "sodium-v1",
+                "sodium.jar",
+                Some(&jar("sodium")),
+                &[("lithium", true)],
+            )
+    };
+    let modrinth = sodium(FakeContent::new(ProjectSource::Modrinth)).file(
+        &site,
+        "lithium",
+        "lithium-v1",
+        "lithium.jar",
+        Some(&jar("lithium")),
+        &[],
+    );
+    let since = sodium(FakeContent::new(ProjectSource::Modrinth)).file(
+        &site,
+        "lithium",
+        "lithium-v2",
+        "lithium-2.jar",
+        Some(&jar("lithium")),
+        &[],
+    );
+    let chosen = ["lithium".to_owned()];
+    let shown = installer
+        .adding()
+        .content_plan(&modrinth, "sodium-v1", None)
+        .await
+        .unwrap();
+    let named: Vec<&str> = shown
+        .files_with(&chosen)
+        .iter()
+        .map(|file| file.id.as_str())
+        .collect();
+    assert_eq!(named, ["sodium-v1", "lithium-v1"]);
+    assert_eq!(shown.files_with(&[]).len(), 1);
+
+    let changed = installer
+        .adding()
+        .content_install_as_shown(&since, &shown, &chosen)
+        .await;
+    assert!(matches!(changed, Err(InstallError::ContentPlanChanged)));
+    assert!(!instance.join("mods/sodium.jar").exists());
+    assert!(!instance.join("mods/lithium-2.jar").exists());
+
+    installer
+        .adding()
+        .content_install(&modrinth, "lithium-v1", None, &[])
+        .await
+        .unwrap();
+    let installed = installer
+        .adding()
+        .content_install_as_shown(&since, &shown, &chosen)
+        .await
+        .unwrap();
+    assert_eq!(
+        installed.installed,
+        ["mods/sodium.jar"],
+        "a dependency that got in since is no change: less is installed than was shown"
+    );
+}
+
+#[tokio::test]
+async fn a_shown_plan_is_installed_as_it_was_shown() {
+    let Search {
+        installer,
+        modrinth,
+        _site,
+        _root,
+    } = mods_to_search("manage-add-as-shown-same").await;
+    let shown = installer
+        .adding()
+        .content_plan(&modrinth, "sodium-v2", None)
+        .await
+        .unwrap();
+    let chosen = ["prickle".to_owned()];
+    assert!(!installer.adding().is_in_place(&shown).await);
+
+    let installed = installer
+        .adding()
+        .content_install_as_shown(&modrinth, &shown, &chosen)
+        .await
+        .unwrap();
+    assert_eq!(
+        installed.installed,
+        ["mods/sodium-2.jar", "mods/prickle.jar"]
+    );
+
+    let held = installer
+        .adding()
+        .content_plan(&modrinth, "sodium-v2", None)
+        .await
+        .unwrap();
+    assert_eq!(held.replaces.as_deref(), Some("mods/sodium-2.jar"));
+    assert!(installer.adding().is_in_place(&held).await);
+
+    let again = installer
+        .adding()
+        .content_install_as_shown(&modrinth, &shown, &chosen)
+        .await;
+    assert!(
+        matches!(again, Err(InstallError::ContentPlanChanged)),
+        "it would now take the place of the file it installed: {again:?}"
+    );
+}

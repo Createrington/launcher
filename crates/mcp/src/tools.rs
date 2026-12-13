@@ -27,6 +27,9 @@ pub(crate) enum Holds {
     Text,
     Count,
     OneOf(&'static [&'static str]),
+    Texts,
+    /// A list of objects, each with these arguments.
+    Each(&'static [Argument]),
 }
 
 const fn needed(argument: Argument) -> Argument {
@@ -129,7 +132,39 @@ const CONTAINING: Argument = Argument {
     needed: false,
 };
 
-pub(crate) const TOOLS: [Tool; 14] = [
+const FILE: Argument = Argument {
+    name: "file_id",
+    description: "A file of the project, as content_versions gives it. Leave it out for the newest file that fits the instance.",
+    holds: Holds::Text,
+    needed: false,
+};
+const ADD: Argument = Argument {
+    name: "add",
+    description: "Projects to add to the instance. A project the instance holds already is updated to the file instead.",
+    holds: Holds::Each(&[SITE, PROJECT, FILE]),
+    needed: false,
+};
+const UPDATE: Argument = Argument {
+    name: "update",
+    description:
+        "Installed files to update to their newest file, by path, as content_updates gives them.",
+    holds: Holds::Texts,
+    needed: false,
+};
+const SWITCH_OFF: Argument = Argument {
+    name: "switch_off",
+    description: "Installed files to switch off, by path, as instance_contents gives them. A file that is switched off stays in its folder and the game does not load it.",
+    holds: Holds::Texts,
+    needed: false,
+};
+const SWITCH_ON: Argument = Argument {
+    name: "switch_on",
+    description: "Switched off files to switch on again, by path, as instance_contents gives them.",
+    holds: Holds::Texts,
+    needed: false,
+};
+
+pub(crate) const TOOLS: [Tool; 15] = [
     Tool {
         name: "instances_list",
         title: "List instances",
@@ -242,6 +277,14 @@ pub(crate) const TOOLS: [Tool; 14] = [
         changes_nothing: true,
         needs: Needs::Permission(ToolArea::Logs),
     },
+    Tool {
+        name: "content_change",
+        title: "Change the content of an instance",
+        description: "Adds, updates and switches mods, resource packs and shaders of one instance, 50 changes a call at most, all of them as one plan. The launcher works out what the plan installs: each file, and the files it requires. Unless the player allowed changes without asking, the plan is shown in the launcher's window and nothing changes until the player allows it there, which can take minutes: say what you are about to change and why before you call. Refused while the game of the instance runs and for an instance whose content the player does not manage. A file its author lets no launcher download is not installed: the answer names it with its page, for the player to download. The answer lists what was installed, switched and left out, and what failed with the reason. Paths change when a file is updated or switched: read them again with instance_contents. It deletes nothing: to take content out, switch it off.",
+        arguments: &[INSTANCE, ADD, UPDATE, SWITCH_OFF, SWITCH_ON],
+        changes_nothing: false,
+        needs: Needs::PlanAllowed(ToolArea::Instances),
+    },
 ];
 
 impl Tool {
@@ -255,35 +298,47 @@ impl Tool {
     }
 
     pub(crate) fn listed(&self) -> Value {
-        let properties: Map<String, Value> = self
-            .arguments
-            .iter()
-            .map(|argument| (argument.name.to_owned(), argument.listed()))
-            .collect();
-        let required: Vec<&str> = self
-            .arguments
-            .iter()
-            .filter(|argument| argument.needed)
-            .map(|argument| argument.name)
-            .collect();
         json!({
             "name": self.name,
             "title": self.title,
             "description": self.description,
-            "inputSchema": {
-                "type": "object",
-                "properties": properties,
-                "required": required,
-                "additionalProperties": false,
-            },
+            "inputSchema": object_of(self.arguments),
             "annotations": { "readOnlyHint": self.changes_nothing },
         })
     }
 }
 
+fn object_of(arguments: &[Argument]) -> Value {
+    let properties: Map<String, Value> = arguments
+        .iter()
+        .map(|argument| (argument.name.to_owned(), argument.listed()))
+        .collect();
+    let required: Vec<&str> = arguments
+        .iter()
+        .filter(|argument| argument.needed)
+        .map(|argument| argument.name)
+        .collect();
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false,
+    })
+}
+
 impl Argument {
     fn listed(&self) -> Value {
         match self.holds {
+            Holds::Texts => json!({
+                "type": "array",
+                "items": { "type": "string" },
+                "description": self.description,
+            }),
+            Holds::Each(arguments) => json!({
+                "type": "array",
+                "items": object_of(arguments),
+                "description": self.description,
+            }),
             Holds::Text => json!({ "type": "string", "description": self.description }),
             Holds::Count => {
                 json!({ "type": "integer", "minimum": 0, "description": self.description })
@@ -311,6 +366,14 @@ mod tests {
             Holds::Text => json!("1.21.1"),
             Holds::Count => json!(2),
             Holds::OneOf(names) => json!(names[names.len() - 1]),
+            Holds::Texts => json!(["mods/a.jar"]),
+            Holds::Each(arguments) => {
+                let each: Map<String, Value> = arguments
+                    .iter()
+                    .map(|argument| (argument.name.to_owned(), sample(argument)))
+                    .collect();
+                json!([each])
+            }
         }
     }
 
@@ -368,7 +431,7 @@ mod tests {
         for tool in &TOOLS {
             for argument in tool.arguments {
                 let wrong = match argument.holds {
-                    Holds::Text | Holds::OneOf(_) => json!(7),
+                    Holds::Text | Holds::OneOf(_) | Holds::Texts | Holds::Each(_) => json!(7),
                     Holds::Count => json!("first"),
                 };
                 let mut arguments = given(tool, false);
@@ -416,6 +479,9 @@ mod tests {
         assert!(FROM_LINE
             .description
             .contains(&format!("{LINES_UNASKED} of them")));
+
+        let changes = format!("{} changes a call at most", crate::change::MOST_CHANGES);
+        assert!(described("content_change").contains(&changes));
 
         let paged = [
             "content_search",
