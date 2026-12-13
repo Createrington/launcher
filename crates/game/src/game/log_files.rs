@@ -5,7 +5,7 @@ use std::{
     process::Stdio,
 };
 
-use launcher_core::files::{blocking_or_none, missing_is_fine};
+use launcher_core::files::{blocking, blocking_or_none, missing_is_fine};
 use launcher_install::Instance;
 use tokio::{
     fs::{self, File},
@@ -14,7 +14,9 @@ use tokio::{
 
 use super::Game;
 use crate::{
+    log_lines::{self, LinesAsked, LogFile, LogLines},
     logs::{self, LogsUsage, OldLogs},
+    mask::Mask,
     share::{LogShare, ShareError},
 };
 
@@ -24,6 +26,14 @@ const PREVIOUS_LOG_SUFFIX: &str = "previous.log";
 /// The launcher's own log, as the log plugin of the window names it.
 pub(super) const LAUNCHER_LOG: &str = "launcher.log";
 
+/// A run of an instance's game whose output the launcher keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Run {
+    Last,
+    /// The one before the last.
+    Previous,
+}
+
 impl Game {
     /// Uploads the output of the last run of this instance and answers with the address it can be read at.
     pub async fn share_log(
@@ -32,6 +42,36 @@ impl Game {
         share: &LogShare,
     ) -> Result<String, ShareError> {
         share.share(&self.log_of(instance)).await
+    }
+
+    /// The file the launcher keeps what the game of this instance printed in a run in. `None` when no such run left its output.
+    pub async fn log_file(&self, instance: &Instance, run: Run) -> io::Result<Option<LogFile>> {
+        let log = self.log_of_run(instance, run);
+        blocking(|lost| lost, move || found(LogFile::at(log))).await
+    }
+
+    /// Lines of what the game of this instance printed in a run, masked as a shared log is. `None` when no such run left its output.
+    pub async fn log_lines(
+        &self,
+        instance: &Instance,
+        run: Run,
+        asked: LinesAsked,
+        mask: &Mask,
+    ) -> io::Result<Option<LogLines>> {
+        let log = self.log_of_run(instance, run);
+        let mask = mask.clone();
+        blocking(
+            |lost| lost,
+            move || found(log_lines::read(&log, &asked, &mask)),
+        )
+        .await
+    }
+
+    fn log_of_run(&self, instance: &Instance, run: Run) -> PathBuf {
+        match run {
+            Run::Last => self.log_of(instance),
+            Run::Previous => self.log_of(instance).with_extension(PREVIOUS_LOG_SUFFIX),
+        }
     }
 
     /// Uploads the launcher's own log, as `share_log` does a game's, and answers with the address it can be read at.
@@ -87,6 +127,14 @@ impl Game {
     pub(super) fn log_of(&self, instance: &Instance) -> PathBuf {
         let name = format!("{LOG_PREFIX}{}.{LOG_SUFFIX}", instance.folder_name());
         self.logs.join(name)
+    }
+}
+
+fn found<T>(read: io::Result<T>) -> io::Result<Option<T>> {
+    match read {
+        Ok(read) => Ok(Some(read)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
 }
 

@@ -1,6 +1,7 @@
 mod backups;
 mod changes;
 mod crash;
+mod crash_reports;
 mod error;
 mod game;
 mod game_window;
@@ -8,6 +9,7 @@ mod hooks;
 mod java;
 mod jvm;
 mod jvm_settings;
+mod log_lines;
 mod logs;
 mod mask;
 mod memory;
@@ -30,8 +32,9 @@ mod window;
 pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetting, BackupsMade};
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
+pub use crash_reports::{crash_report_lines, crash_reports, CrashReport};
 pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
-pub use game::{Around, FoundRun, Game, GameEnd, GameExit, Player};
+pub use game::{Around, FoundRun, Game, GameEnd, GameExit, Player, Run};
 pub use game_window::{
     AfterGame, AfterWork, DuringGame, GameWindowSettings, OnClose, RunOver, WhilePlaying,
     WindowSize, WindowSizeRefused,
@@ -40,7 +43,8 @@ pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
 pub use java::{JavaInfo, JavaProblem};
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
-pub use logs::LogsUsage;
+pub use log_lines::{LinesAsked, LinesFrom, LogFile, LogLines};
+pub use logs::{game_logs_folder, LogsUsage};
 pub use mask::Mask;
 pub use memory::MemorySettings;
 pub use notices::{LauncherUpdates, Notice, Notifications};

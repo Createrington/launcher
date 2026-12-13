@@ -24,6 +24,7 @@ mod log_files;
 mod run;
 
 pub use found::FoundRun;
+pub use log_files::Run;
 
 const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
 

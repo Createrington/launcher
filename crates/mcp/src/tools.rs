@@ -1,7 +1,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::{
-    asked::{Kind, Site, LOADER_NAMES, SORT_NAMES},
+    asked::{Kind, Run, Site, LOADER_NAMES, SORT_NAMES},
     permission::{Needs, ToolArea},
 };
 
@@ -96,12 +96,44 @@ const MINECRAFT_VERSION: Argument = Argument {
     holds: Holds::Text,
     needed: false,
 };
+const RUN: Argument = Argument {
+    name: "run",
+    description:
+        "Which run of the game: the last one, or the one before it. Leave it out for the last.",
+    holds: Holds::OneOf(Run::NAMES),
+    needed: false,
+};
+const REPORT: Argument = Argument {
+    name: "name",
+    description: "The file name of a crash report, as game_log and crash_report list them. Leave it out for the newest.",
+    holds: Holds::Text,
+    needed: false,
+};
+const LINES: Argument = Argument {
+    name: "lines",
+    description: "Reads this many lines, up to 1000: the last ones of a log, the first ones of a crash report, unless from_line says where to begin.",
+    holds: Holds::Count,
+    needed: false,
+};
+const FROM_LINE: Argument = Argument {
+    name: "from_line",
+    description:
+        "Reads the lines from this one on, counted from 1: 200 of them unless lines says how many.",
+    holds: Holds::Count,
+    needed: false,
+};
+const CONTAINING: Argument = Argument {
+    name: "containing",
+    description: "Reads only the lines that hold this text, whichever case its letters are in. Each is told after its line number, so the lines around it can be read with from_line.",
+    holds: Holds::Text,
+    needed: false,
+};
 
-pub(crate) const TOOLS: [Tool; 12] = [
+pub(crate) const TOOLS: [Tool; 14] = [
     Tool {
         name: "instances_list",
         title: "List instances",
-        description: "Lists the Minecraft instances the player has in the launcher. Each has an id, which the other tools take, a name, the Minecraft version and mod loader it runs, the modpack it was made from, and whether its game is running.",
+        description: "Lists the Minecraft instances the player has in the launcher. Each has an id, which the other tools take, a name, the folder on this computer it lies in (the game's own folder, with mods, config, saves and logs in it), the Minecraft version and mod loader it runs, the modpack it was made from, and whether its game is running.",
         arguments: &[],
         changes_nothing: true,
         needs: Needs::Nothing,
@@ -191,6 +223,22 @@ pub(crate) const TOOLS: [Tool; 12] = [
         title: "Read the diagnostic report",
         description: "The launcher's diagnostic report as text, for troubleshooting: the computer, every instance, the settings, and the last lines of the launcher's log and of the log of the game that ran last. Access tokens and the name of the computer's user are masked; the player's Minecraft name is not. The player may be asked in the launcher's window before it is handed over, which can take a while.",
         arguments: &[],
+        changes_nothing: true,
+        needs: Needs::Permission(ToolArea::Logs),
+    },
+    Tool {
+        name: "game_log",
+        title: "Read the game log of an instance",
+        description: "Where the launcher keeps what the game of an instance printed in its last run, or in the run before it: for finding out why a game crashed, why a mod did not load or what went wrong in the game. Answers the path of that file, its size and how long ago it was last written, whether the game still runs, the folder of the game's own logs (latest.log, debug.log) and the crash reports the game left in the instance, newest first. If you can read files on this computer, read the file yourself. If you cannot, ask for lines: with lines, from_line or containing the answer also holds lines of the file, 40,000 letters at most, with how many lines the file has and which of them the answer holds; in those lines access tokens and the name of the computer's user are masked. The player may be asked in the launcher's window before it is handed over, which can take a while.",
+        arguments: &[INSTANCE, RUN, LINES, FROM_LINE, CONTAINING],
+        changes_nothing: true,
+        needs: Needs::Permission(ToolArea::Logs),
+    },
+    Tool {
+        name: "crash_report",
+        title: "Read a crash report of an instance",
+        description: "Where a crash report the game left in an instance lies: the newest, or the one named. Minecraft writes one when it crashes (often two within seconds, the earlier names the cause), Java writes one (hs_err_pid) when it crashes itself. Answers the path of the file, its size and how long ago it was written, and the other reports of the instance, newest first. What failed and where is at the start of a report, the long list of mods at its end. If you can read files on this computer, read the file yourself. If you cannot, ask for lines: with lines, from_line or containing the answer also holds lines of the report, 40,000 letters at most, with how many lines it has and which of them the answer holds; in those lines access tokens and the name of the computer's user are masked. The player may be asked in the launcher's window before it is handed over, which can take a while.",
+        arguments: &[INSTANCE, REPORT, LINES, FROM_LINE, CONTAINING],
         changes_nothing: true,
         needs: Needs::Permission(ToolArea::Logs),
     },
