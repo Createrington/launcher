@@ -17,6 +17,9 @@ const PORT_READ_INTERVAL: Duration = Duration::from_millis(100);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 const ARGS_TIMEOUT: Duration = Duration::from_secs(2);
 const ARGS_MAX_BYTES: u64 = 64 * 1024;
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+const ANSWER_MAX_BYTES: u64 = 4 * 1024 * 1024;
+const REFUSED_RETRY_DELAY: Duration = Duration::from_millis(200);
 
 /// The answer to asking to be the only launcher of a folder.
 pub enum Claim {
@@ -37,20 +40,83 @@ pub struct Running {
 #[derive(Serialize, Deserialize)]
 struct Handover {
     token: String,
+    #[serde(default)]
     args: Vec<String>,
+    #[serde(default)]
+    question: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Reply {
+    Answer(String),
+    Refused,
+    TooLong,
+}
+
+/// What another process of this folder's owner wants from the running launcher.
+pub enum Second {
+    /// A launcher was started again, with these arguments. None from a sender without the token.
+    Started(Vec<String>),
+    /// A question that waits for its answer.
+    Asked(Question),
+}
+
+/// A question from a process that read this launcher's token. Dropping it leaves the asker without an answer.
+pub struct Question {
+    text: String,
+    stream: TcpStream,
+}
+
+impl Question {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// An answer longer than an asker reads is not sent: the asker is told so in its place, and so is the caller.
+    pub fn answer(self, answer: String) -> io::Result<()> {
+        let written = serde_json::to_vec(&Reply::Answer(answer))?;
+        if exceeds(&written, ANSWER_MAX_BYTES) {
+            reply(&self.stream, &Reply::TooLong)?;
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the answer is longer than an asker reads",
+            ));
+        }
+        write_within(&self.stream, &written, ANSWER_TIMEOUT)
+    }
+}
+
+/// Why a question to the running launcher has no answer.
+#[derive(Debug, thiserror::Error)]
+pub enum AskError {
+    #[error("no launcher is running on this folder")]
+    NotRunning,
+    #[error("the running launcher did not accept the question")]
+    Refused,
+    #[error("the question is longer than the running launcher reads")]
+    QuestionTooLong,
+    #[error("the answer is longer than an asker reads")]
+    AnswerTooLong,
+    #[error("the running launcher could not be asked: {0}")]
+    Io(#[from] io::Error),
 }
 
 impl Running {
-    /// Blocks until another launcher is started on the same folder, then hands `on_second` the arguments it was started with. They are read on a thread of their own and within `ARGS_TIMEOUT` for all of them, so a sender that takes its time keeps no later launcher waiting. Arguments count only from a sender that read this launcher's token from the folder, which only the folder's owner can: any other sender, one that sent nothing and one that did not finish in time hand over none and only bring the window forward.
+    /// Blocks until another process connects on the same folder, then hands `on_second` what it sent: the arguments of a launcher that was started again, or a question. It is read on a thread of its own and within `ARGS_TIMEOUT` for all of it, so a sender that takes its time keeps no later one waiting. Arguments and a question count only from a sender that read this launcher's token from the folder, which only the folder's owner can: a question from any other sender is refused and `on_second` is not called, and any other sender, one that sent nothing and one that did not finish in time hand over no arguments and only bring the window forward.
     pub fn wait_for_second(
         &self,
-        on_second: impl FnOnce(Vec<String>) + Send + 'static,
+        on_second: impl FnOnce(Second) + Send + 'static,
     ) -> io::Result<()> {
         let (stream, _) = self.listener.accept()?;
         let token = self.token.clone();
         thread::Builder::new()
             .name("second-launcher".to_owned())
-            .spawn(move || on_second(read_args(stream, &token).unwrap_or_default()))?;
+            .spawn(move || {
+                if let Some(second) = read_second(stream, &token) {
+                    on_second(second);
+                }
+            })?;
         Ok(())
     }
 }
@@ -64,6 +130,8 @@ pub fn claim(dir: &Path, args: &[String]) -> io::Result<Claim> {
 
     match lock.try_lock() {
         Ok(()) => {
+            // An asker reads the port, then the token: the port of the launcher before may be another program's by now, and it must not be sent the new token.
+            let _ = fs::remove_file(&port_file);
             let token = uuid::Uuid::new_v4().simple().to_string();
             write_private(&token_file, &token)?;
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -121,19 +189,71 @@ fn notify_first(port_file: &Path, token: &str, args: &[String]) -> bool {
     false
 }
 
-fn send_args(mut stream: TcpStream, token: &str, args: &[String]) -> io::Result<()> {
-    stream.set_write_timeout(Some(ARGS_TIMEOUT))?;
+/// Asks the launcher that runs on `dir` and waits up to `within` for its answer. The question reaches no launcher but the one whose token is in the folder.
+pub fn ask(dir: &Path, question: &str, within: Duration) -> Result<String, AskError> {
+    match ask_once(dir, question, within) {
+        // A launcher that is starting has written its port and the asker may still have read the token of the one before.
+        Err(AskError::Refused) => {
+            thread::sleep(REFUSED_RETRY_DELAY);
+            ask_once(dir, question, within)
+        }
+        answered => answered,
+    }
+}
+
+fn ask_once(dir: &Path, question: &str, within: Duration) -> Result<String, AskError> {
+    let port = read_port(&dir.join(PORT_FILE)).ok_or(AskError::NotRunning)?;
+    let token = fs::read_to_string(dir.join(TOKEN_FILE)).map_err(|_| AskError::NotRunning)?;
+    let handover = serde_json::to_vec(&Handover {
+        token: token.trim().to_owned(),
+        args: Vec::new(),
+        question: Some(question.to_owned()),
+    })
+    .map_err(io::Error::from)?;
+    // The launcher reads no further, and what it cannot read it takes for a launcher that was started again.
+    if exceeds(&handover, ARGS_MAX_BYTES) {
+        return Err(AskError::QuestionTooLong);
+    }
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let stream =
+        TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| AskError::NotRunning)?;
+    write_within(&stream, &handover, ARGS_TIMEOUT)?;
+    let bytes = read_all(&stream, ANSWER_MAX_BYTES, within)?;
+    // Nothing, or something that is no reply, came from a program that took the port of a launcher that is gone.
+    match serde_json::from_slice(&bytes) {
+        Ok(Reply::Answer(answer)) => Ok(answer),
+        Ok(Reply::Refused) => Err(AskError::Refused),
+        Ok(Reply::TooLong) => Err(AskError::AnswerTooLong),
+        Err(_) => Err(AskError::NotRunning),
+    }
+}
+
+fn send_args(stream: TcpStream, token: &str, args: &[String]) -> io::Result<()> {
     let handover = Handover {
         token: token.to_owned(),
         args: args.to_vec(),
+        question: None,
     };
-    stream.write_all(&serde_json::to_vec(&handover)?)?;
+    write_within(&stream, &serde_json::to_vec(&handover)?, ARGS_TIMEOUT)
+}
+
+fn reply(stream: &TcpStream, reply: &Reply) -> io::Result<()> {
+    write_within(stream, &serde_json::to_vec(reply)?, ANSWER_TIMEOUT)
+}
+
+fn write_within(mut stream: &TcpStream, bytes: &[u8], within: Duration) -> io::Result<()> {
+    stream.set_write_timeout(Some(within))?;
+    stream.write_all(bytes)?;
     stream.shutdown(Shutdown::Write)
 }
 
-fn read_args(stream: TcpStream, token: &str) -> io::Result<Vec<String>> {
-    let deadline = Instant::now() + ARGS_TIMEOUT;
-    let mut sent = stream.take(ARGS_MAX_BYTES);
+fn exceeds(bytes: &[u8], most: u64) -> bool {
+    u64::try_from(bytes.len()).map_or(true, |length| length > most)
+}
+
+fn read_all(stream: &TcpStream, most: u64, within: Duration) -> io::Result<Vec<u8>> {
+    let deadline = Instant::now() + within;
+    let mut sent = stream.take(most);
     let mut bytes = Vec::new();
     let mut chunk = [0; 4096];
     loop {
@@ -141,7 +261,7 @@ fn read_args(stream: TcpStream, token: &str) -> io::Result<Vec<String>> {
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        sent.get_ref().set_read_timeout(Some(left))?;
+        stream.set_read_timeout(Some(left))?;
         match sent.read(&mut chunk) {
             Ok(0) => break,
             Ok(read) => bytes.extend_from_slice(&chunk[..read]),
@@ -149,17 +269,38 @@ fn read_args(stream: TcpStream, token: &str) -> io::Result<Vec<String>> {
             Err(error) => return Err(error),
         }
     }
+    Ok(bytes)
+}
+
+fn read_second(stream: TcpStream, token: &str) -> Option<Second> {
+    let handover = match read_handover(&stream) {
+        Ok(Some(handover)) => handover,
+        Ok(None) | Err(_) => return Some(Second::Started(Vec::new())),
+    };
+    let known = handover.token == token;
+    match handover.question {
+        Some(text) if known => Some(Second::Asked(Question { text, stream })),
+        Some(_) => {
+            log::warn!("a process without this folder's token asked a question, refusing it");
+            let _ = reply(&stream, &Reply::Refused);
+            None
+        }
+        None if known => Some(Second::Started(handover.args)),
+        None => {
+            log::warn!(
+                "a launcher without this folder's token asked for a start, showing the window only"
+            );
+            Some(Second::Started(Vec::new()))
+        }
+    }
+}
+
+fn read_handover(stream: &TcpStream) -> io::Result<Option<Handover>> {
+    let bytes = read_all(stream, ARGS_MAX_BYTES, ARGS_TIMEOUT)?;
     if bytes.is_empty() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
-    let handover: Handover = serde_json::from_slice(&bytes)?;
-    if handover.token != token {
-        log::warn!(
-            "a launcher without this folder's token asked for a start, showing the window only"
-        );
-        return Ok(Vec::new());
-    }
-    Ok(handover.args)
+    Ok(Some(serde_json::from_slice(&bytes)?))
 }
 
 fn read_port(port_file: &Path) -> Option<u16> {
@@ -194,10 +335,36 @@ mod tests {
     fn next_second(running: &Running) -> Vec<String> {
         let (told, heard) = mpsc::channel();
         running
-            .wait_for_second(move |args| told.send(args).unwrap())
+            .wait_for_second(move |second| told.send(args_of(second)).unwrap())
             .unwrap();
         heard.recv().unwrap()
     }
+
+    fn args_of(second: Second) -> Vec<String> {
+        match second {
+            Second::Started(args) => args,
+            Second::Asked(question) => panic!("asked {}", question.text()),
+        }
+    }
+
+    fn answering(running: Running, answer_of: fn(&str) -> String) -> thread::JoinHandle<Running> {
+        thread::spawn(move || {
+            let (told, heard) = mpsc::channel();
+            running
+                .wait_for_second(move |second| {
+                    if let Second::Asked(question) = second {
+                        let answer = answer_of(question.text());
+                        question.answer(answer).unwrap();
+                    }
+                    told.send(()).unwrap();
+                })
+                .unwrap();
+            let _ = heard.recv_timeout(Duration::from_secs(1));
+            running
+        })
+    }
+
+    const WITHIN: Duration = Duration::from_secs(5);
 
     fn lock_is_free(dir: &Path) -> bool {
         match File::create(dir.join(LOCK_FILE)) {
@@ -289,7 +456,9 @@ mod tests {
         for _ in 0..2 {
             let told = told.clone();
             running
-                .wait_for_second(move |args| told.send((args, started.elapsed())).unwrap())
+                .wait_for_second(move |second| {
+                    told.send((args_of(second), started.elapsed())).unwrap();
+                })
                 .unwrap();
         }
 
@@ -301,6 +470,86 @@ mod tests {
         assert!(after < ARGS_TIMEOUT * 3, "given up after {after:?}");
         trickling.join().unwrap();
         drop(running);
+    }
+
+    #[test]
+    fn a_question_is_answered_by_the_running_launcher() {
+        let dir = Scratch::new("asked");
+        let running = answering(first(&dir), |question| format!("heard {question}"));
+
+        assert_eq!(ask(&dir, "Créé?", WITHIN).unwrap(), "heard Créé?");
+        drop(running.join().unwrap());
+    }
+
+    #[test]
+    fn a_question_without_the_token_is_refused_and_reaches_nobody() {
+        let dir = Scratch::new("asked-stranger");
+        let running = first(&dir);
+        let serving = answering(running, |_| panic!("a stranger's question was heard"));
+        fs::write(dir.join("launcher.token"), "guessed").unwrap();
+
+        assert!(matches!(
+            ask_once(&dir, "anything", WITHIN),
+            Err(AskError::Refused)
+        ));
+        drop(serving.join().unwrap());
+    }
+
+    #[test]
+    fn a_question_longer_than_the_launcher_reads_is_never_sent() {
+        let dir = Scratch::new("asked-too-much");
+        let running = first(&dir);
+        let long = "a".repeat(usize::try_from(ARGS_MAX_BYTES).unwrap());
+
+        assert!(matches!(
+            ask(&dir, &long, WITHIN),
+            Err(AskError::QuestionTooLong)
+        ));
+
+        let fits = "a".repeat(long.len() - 200);
+        let serving = answering(running, |question| question.len().to_string());
+        assert_eq!(ask(&dir, &fits, WITHIN).unwrap(), fits.len().to_string());
+        drop(serving.join().unwrap());
+    }
+
+    #[test]
+    fn an_answer_longer_than_an_asker_reads_is_told_as_that() {
+        let dir = Scratch::new("answered-too-much");
+        let (told, heard) = mpsc::channel();
+        let running = first(&dir);
+        let serving = thread::spawn(move || {
+            running
+                .wait_for_second(move |second| {
+                    if let Second::Asked(question) = second {
+                        let long = "a".repeat(usize::try_from(ANSWER_MAX_BYTES).unwrap());
+                        told.send(question.answer(long).is_err()).unwrap();
+                    }
+                })
+                .unwrap();
+            running
+        });
+
+        assert!(matches!(
+            ask(&dir, "anything", WITHIN),
+            Err(AskError::AnswerTooLong)
+        ));
+        assert!(heard.recv_timeout(WITHIN).unwrap());
+        drop(serving.join().unwrap());
+    }
+
+    #[test]
+    fn a_question_has_no_answer_when_no_launcher_runs() {
+        let dir = Scratch::new("asked-nobody");
+        assert!(matches!(
+            ask(&dir, "anything", WITHIN),
+            Err(AskError::NotRunning)
+        ));
+
+        drop(first(&dir));
+        assert!(matches!(
+            ask(&dir, "anything", WITHIN),
+            Err(AskError::NotRunning)
+        ));
     }
 
     #[test]

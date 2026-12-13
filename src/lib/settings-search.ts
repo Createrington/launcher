@@ -209,6 +209,20 @@ export const SETTINGS = {
       hint: msg`Optional, for direct access to CurseForge`,
       words: ["token"],
     },
+    aiClients: {
+      name: msg`MCP server`,
+      hint: msg`Let AI clients on this computer use the launcher`,
+      words: ["AI", "Model Context Protocol", "agent", "assistant"],
+    },
+    aiClientConfiguration: {
+      name: msg({
+        message: "Configuration",
+        comment:
+          "Setting: the entry that adds the launcher to the MCP servers of an AI client",
+      }),
+      hint: msg`Add it to the MCP servers of your AI client`,
+      words: ["AI", "Model Context Protocol", "command", "JSON", "copy"],
+    },
   }),
   storage: settingsOf("storage", {
     usage: {

@@ -564,6 +564,10 @@ msgstr ""
 msgid "Add instance"
 msgstr ""
 
+#: src/lib/settings-search.ts
+msgid "Add it to the MCP servers of your AI client"
+msgstr ""
+
 #: src/pages/modpack/contents/components/add-content-dialog.tsx
 msgid "Add mods, resource packs and shaders from files on this computer"
 msgstr ""
@@ -608,6 +612,10 @@ msgstr ""
 
 #: src/lib/saves.ts
 msgid "Adventure"
+msgstr ""
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "AI clients"
 msgstr ""
 
 #. The Minecraft block
@@ -1097,6 +1105,11 @@ msgstr ""
 msgid "Completed"
 msgstr ""
 
+#. Setting: the entry that adds the launcher to the MCP servers of an AI client
+#: src/lib/settings-search.ts
+msgid "Configuration"
+msgstr ""
+
 #. Section of an instance: its mods, resource packs and shaders
 #: src/lib/sections.ts
 #: src/pages/modpack/contents/contents-page.tsx
@@ -1131,6 +1144,7 @@ msgstr ""
 
 #: src/components/log-share-result.tsx
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
+#: src/pages/settings/components/ai-client-rows.tsx
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Copied"
 msgstr ""
@@ -1195,6 +1209,10 @@ msgstr ""
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Copy seed"
+msgstr ""
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Copy the configuration"
 msgstr ""
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
@@ -2604,6 +2622,10 @@ msgstr ""
 msgid "Leftover downloads"
 msgstr ""
 
+#: src/lib/settings-search.ts
+msgid "Let AI clients on this computer use the launcher"
+msgstr ""
+
 #: src/components/site-search/filters-dialog.tsx
 msgid "LGPL 3.0 or later"
 msgstr ""
@@ -2711,6 +2733,10 @@ msgstr ""
 
 #: src/components/title-bar/title-bar.tsx
 msgid "Maximize"
+msgstr ""
+
+#: src/lib/settings-search.ts
+msgid "MCP server"
 msgstr ""
 
 #: src/lib/importing.ts

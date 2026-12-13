@@ -208,6 +208,11 @@ impl Settings {
         self.read_launcher().await.interface_scale
     }
 
+    /// Whether an AI client the player runs may call the launcher's tools. Not until the player turns it on.
+    pub async fn serves_ai_clients(&self) -> bool {
+        self.read_launcher().await.preferences.ai_clients
+    }
+
     /// The colours of the window. Dark until chosen otherwise.
     pub async fn theme(&self) -> Theme {
         self.read_launcher().await.preferences.theme

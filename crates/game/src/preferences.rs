@@ -120,6 +120,8 @@ plain_settings! {
     system_window_frame: bool = false,
     /// Whether the launcher's own debug lines are written to its log.
     verbose_logging: bool = false,
+    /// Whether an AI client the player runs may call the launcher's tools. Off until the player turns it on.
+    ai_clients: bool = false,
     #[serde(deserialize_with = "readable")]
     reduce_motion: ReduceMotion = ReduceMotion::default(),
     #[serde(deserialize_with = "readable")]

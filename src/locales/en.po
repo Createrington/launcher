@@ -564,6 +564,10 @@ msgstr "Add content"
 msgid "Add instance"
 msgstr "Add instance"
 
+#: src/lib/settings-search.ts
+msgid "Add it to the MCP servers of your AI client"
+msgstr "Add it to the MCP servers of your AI client"
+
 #: src/pages/modpack/contents/components/add-content-dialog.tsx
 msgid "Add mods, resource packs and shaders from files on this computer"
 msgstr "Add mods, resource packs and shaders from files on this computer"
@@ -609,6 +613,10 @@ msgstr "Address of the server you join from the launcher"
 #: src/lib/saves.ts
 msgid "Adventure"
 msgstr "Adventure"
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "AI clients"
+msgstr "AI clients"
 
 #. The Minecraft block
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
@@ -1097,6 +1105,11 @@ msgstr "Commands run in the instance folder, without a shell. These variables wo
 msgid "Completed"
 msgstr "Completed"
 
+#. Setting: the entry that adds the launcher to the MCP servers of an AI client
+#: src/lib/settings-search.ts
+msgid "Configuration"
+msgstr "Configuration"
+
 #. Section of an instance: its mods, resource packs and shaders
 #: src/lib/sections.ts
 #: src/pages/modpack/contents/contents-page.tsx
@@ -1131,6 +1144,7 @@ msgstr "Continue playing · {played}"
 
 #: src/components/log-share-result.tsx
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
+#: src/pages/settings/components/ai-client-rows.tsx
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Copied"
 msgstr "Copied"
@@ -1196,6 +1210,10 @@ msgstr "Copy right leg"
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Copy seed"
 msgstr "Copy seed"
+
+#: src/pages/settings/components/ai-client-rows.tsx
+msgid "Copy the configuration"
+msgstr "Copy the configuration"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Copy the diagnostic info"
@@ -2604,6 +2622,10 @@ msgstr "Left leg is hidden. Show it to paint."
 msgid "Leftover downloads"
 msgstr "Leftover downloads"
 
+#: src/lib/settings-search.ts
+msgid "Let AI clients on this computer use the launcher"
+msgstr "Let AI clients on this computer use the launcher"
+
 #: src/components/site-search/filters-dialog.tsx
 msgid "LGPL 3.0 or later"
 msgstr "LGPL 3.0 or later"
@@ -2712,6 +2734,10 @@ msgstr "Materials saved"
 #: src/components/title-bar/title-bar.tsx
 msgid "Maximize"
 msgstr "Maximize"
+
+#: src/lib/settings-search.ts
+msgid "MCP server"
+msgstr "MCP server"
 
 #: src/lib/importing.ts
 msgid "Memory"

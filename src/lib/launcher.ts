@@ -28,6 +28,10 @@ export function getLauncherInfo(): Promise<LauncherInfo> {
   return invoke<LauncherInfo>("launcher_info");
 }
 
+export function getAiClientConfiguration(): Promise<string | null> {
+  return invoke<string | null>("ai_client_configuration");
+}
+
 export function takeLastCrash(): Promise<LastCrash | null> {
   return invoke<LastCrash | null>("crash_last_take");
 }

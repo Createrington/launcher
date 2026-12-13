@@ -8,7 +8,7 @@ use std::{
 
 use launcher_core::{
     crash::CrashNote,
-    instance::{self, Claim},
+    instance::{self, Claim, Second},
     launch::LaunchRequest,
     time::seconds_now,
 };
@@ -18,7 +18,7 @@ use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use crate::{
     commands::shortcuts::PendingLaunch,
     events::{self, EventName},
-    window,
+    mcp, window,
 };
 
 const LOG_FILE_NAME: &str = "launcher";
@@ -97,8 +97,10 @@ pub(crate) fn single_instance() -> TauriPlugin<Wry> {
                     let app = app.clone();
                     std::thread::spawn(move || loop {
                         let second = app.clone();
-                        let waited =
-                            running.wait_for_second(move |args| launch_again(&second, args));
+                        let waited = running.wait_for_second(move |sent| match sent {
+                            Second::Started(args) => launch_again(&second, args),
+                            Second::Asked(question) => mcp::answer(&second, question),
+                        });
                         if let Err(error) = waited {
                             log::warn!("could not accept a second launcher: {error}");
                             std::thread::sleep(ACCEPT_RETRY_DELAY);

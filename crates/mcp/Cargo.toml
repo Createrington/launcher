@@ -1,0 +1,22 @@
+[package]
+name = "launcher-mcp"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+launcher-api = { path = "../api" }
+launcher-content = { path = "../content" }
+launcher-core = { path = "../core" }
+launcher-game = { path = "../game" }
+launcher-install = { path = "../install" }
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+launcher-testing = { path = "../testing" }
+tokio = { workspace = true, features = ["macros", "rt"] }

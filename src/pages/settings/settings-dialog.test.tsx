@@ -75,6 +75,7 @@ const STORED: LauncherValues = {
   desktopNotifications: true,
   systemWindowFrame: false,
   verboseLogging: false,
+  aiClients: false,
   interfaceScale: { percent: 100, min: 75, max: 150, step: 5 },
   reduceMotion: "system",
   theme: "dark",
@@ -216,6 +217,9 @@ const USAGE = {
     webviewClearing: false,
   } satisfies CacheUsage,
 };
+
+const AI_CLIENT_CONFIGURATION =
+  '{"command":"C:\\\\Program Files\\\\Createrington Launcher\\\\createrington-launcher.exe","args":["--mcp"]}';
 
 function rowsMissing(section: SettingsSection): string[] {
   return Object.values<Setting>(SETTINGS[section])
@@ -442,12 +446,57 @@ describe("SettingsDialog", () => {
       launcher_settings_get: fails(UNREADABLE),
       curseforge_key_status: "none",
       launcher_overrides_get: NO_OVERRIDES,
+      ai_client_configuration: AI_CLIENT_CONFIGURATION,
     });
 
     const problem = await screen.findByRole("alert");
     expect(problem.textContent).toContain(UNREADABLE.message);
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByText("Turn on Rich Presence first")).toBeNull();
+  });
+
+  test("AI clients are off until the switch is saved, and the configuration for one is copied whole", async () => {
+    const { user, backend } = renderWith(<Settings section="integrations" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+      ai_client_configuration: AI_CLIENT_CONFIGURATION,
+      launcher_settings_save: { ...STORED, aiClients: true },
+    });
+    const server = await screen.findByRole("switch", { name: "MCP server" });
+    expect(server.getAttribute("aria-checked")).toBe("false");
+    const configuration = await screen.findByDisplayValue(
+      AI_CLIENT_CONFIGURATION,
+    );
+    expect(configuration.hasAttribute("readonly")).toBe(true);
+
+    await user.click(
+      screen.getByRole("button", { name: "Copy the configuration" }),
+    );
+    expect(await navigator.clipboard.readText()).toBe(AI_CLIENT_CONFIGURATION);
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+
+    await user.click(server);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(backend.argsOf("launcher_settings_save")).toEqual([
+        { change: { aiClients: true } },
+      ]),
+    );
+  });
+
+  test("the configuration for an AI client cannot be copied when the launcher cannot tell it", async () => {
+    renderWith(<Settings section="integrations" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+      ai_client_configuration: null,
+    });
+
+    const copy = await screen.findByRole("button", {
+      name: "Copy the configuration",
+    });
+    expect(copy.hasAttribute("disabled")).toBe(true);
   });
 
   test.each(Object.keys(SETTINGS) as SettingsSection[])(
@@ -457,6 +506,7 @@ describe("SettingsDialog", () => {
         launcher_settings_get: STORED,
         curseforge_key_status: "none",
         launcher_overrides_get: NO_OVERRIDES,
+        ai_client_configuration: AI_CLIENT_CONFIGURATION,
         ...USAGE,
       });
 
