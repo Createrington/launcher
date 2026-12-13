@@ -40,8 +40,8 @@ impl Question {
 pub(crate) struct Said {
     /// The answer to a call. None to the question which tools are withheld.
     pub(crate) answer: Option<Answer>,
-    /// The tools the player's permissions keep from an AI client at this moment, by name.
-    pub(crate) withheld: Vec<String>,
+    /// The tools the player's permissions keep from an AI client at this moment, by name. None from a launcher that cannot tell yet.
+    pub(crate) withheld: Option<Vec<String>>,
 }
 
 impl Said {

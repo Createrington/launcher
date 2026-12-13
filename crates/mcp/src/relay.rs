@@ -48,7 +48,7 @@ impl Reached for Relay {
         match self.asked(&question, answered_within(call), given_up) {
             Ok(said) => Heard {
                 answer: said.answer.unwrap_or_else(|| failed(NOT_REACHED)),
-                withheld: Some(said.withheld),
+                withheld: said.withheld,
             },
             Err(why) => Heard {
                 answer: failed(why),
@@ -60,7 +60,7 @@ impl Reached for Relay {
     fn withheld(&self) -> Option<Vec<String>> {
         let waiting = AtomicBool::new(false);
         let said = self.asked(&Question::Tools, TOOLS_TOLD_WITHIN, &waiting);
-        said.ok().map(|said| said.withheld)
+        said.ok().and_then(|said| said.withheld)
     }
 }
 
@@ -72,11 +72,11 @@ fn answered_within(call: &Call) -> Duration {
     }
 }
 
-/// What a launcher says to a question that comes before it has set up what answers it, in the text `Launcher::answer` hands back.
+/// What a launcher says to a question that comes before it has set up what answers it, in the text `Launcher::answer` hands back. It cannot tell yet which tools are withheld, which is not the same as none.
 pub fn answer_while_starting() -> String {
     Said {
         answer: Some(failed(STARTING)),
-        withheld: Vec::new(),
+        withheld: None,
     }
     .written()
 }
@@ -178,7 +178,7 @@ mod tests {
     fn what_the_launcher_said_is_handed_on_and_what_is_no_answer_is_not() {
         let done = Said {
             answer: Some(Answer::Done(json!([{ "id": "a" }]))),
-            withheld: vec!["diagnostics".to_owned()],
+            withheld: Some(vec!["diagnostics".to_owned()]),
         };
         assert_eq!(said(Ok(done.written())), Ok(done));
 
@@ -187,10 +187,32 @@ mod tests {
     }
 
     #[test]
-    fn a_launcher_that_is_still_starting_says_so_in_an_answer_the_asker_reads() {
+    fn a_launcher_that_is_still_starting_says_so_and_withholds_nothing_it_can_name() {
         let starting = said(Ok(answer_while_starting())).unwrap();
         assert_eq!(starting.answer, Some(failed(STARTING)));
-        assert_eq!(starting.withheld, [] as [String; 0]);
+        assert_eq!(starting.withheld, None);
+
+        let dir = Scratch::new("mcp-relay-starting");
+        let relay = Relay::new(Some(dir.to_path_buf()));
+        let running = first(&dir);
+        let serving = thread::spawn(move || {
+            for _ in 0..2 {
+                running
+                    .wait_for_second(|second| {
+                        if let Second::Asked(asker) = second {
+                            asker.answer(answer_while_starting()).unwrap();
+                        }
+                    })
+                    .unwrap();
+            }
+            running
+        });
+
+        let heard = relay.called(&call(), &WAITING);
+        assert_eq!(heard.answer, failed(STARTING));
+        assert_eq!(heard.withheld, None);
+        assert_eq!(relay.withheld(), None);
+        drop(serving.join().unwrap());
     }
 
     #[test]
@@ -238,7 +260,7 @@ mod tests {
                         };
                         let said = Said {
                             answer,
-                            withheld: vec!["diagnostics".to_owned()],
+                            withheld: Some(vec!["diagnostics".to_owned()]),
                         };
                         asker.answer(said.written()).unwrap();
                     })

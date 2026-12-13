@@ -44,7 +44,7 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
         };
         Said {
             answer,
-            withheld: self.withheld().await,
+            withheld: Some(self.withheld().await),
         }
         .written()
     }
@@ -581,10 +581,10 @@ mod tests {
         assert_eq!(parts.times_asked(), 0);
         let tools = parts.said(r#""tools""#).await;
         assert_eq!(tools.answer, None);
-        assert_eq!(tools.withheld, ["diagnostics"]);
+        assert_eq!(tools.withheld, Some(vec!["diagnostics".to_owned()]));
 
         parts.let_logs(Permission::Ask).await;
-        assert_eq!(parts.said(r#""tools""#).await.withheld, [] as [&str; 0]);
+        assert_eq!(parts.said(r#""tools""#).await.withheld, Some(Vec::new()));
     }
 
     #[tokio::test]

@@ -486,6 +486,29 @@ mod tests {
     }
 
     #[test]
+    fn a_launcher_that_cannot_tell_what_is_withheld_changes_nothing_about_what_was_listed() {
+        const LIST: &str = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+        const CALL: &str =
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"instances_list"}}"#;
+        let withheld = Arc::new(Mutex::new(Some(names(&[DIAGNOSTICS]))));
+        let starting_again = Launcher {
+            called: {
+                let withheld = Arc::clone(&withheld);
+                move |_: &Call, _: &AtomicBool| {
+                    *locked(&withheld) = None;
+                    Answer::Failed("still starting".to_owned())
+                }
+            },
+            withheld,
+        };
+
+        let answers = served(&format!("{LIST}\n{CALL}\n"), 2, &starting_again);
+
+        assert_eq!(answers.len(), 2);
+        assert_eq!(answers[1]["id"], 2);
+    }
+
+    #[test]
     fn a_call_is_taken_to_the_launcher_and_its_answer_is_the_text() {
         let answers = served(
             r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"instances_list","arguments":{}}}"#,
