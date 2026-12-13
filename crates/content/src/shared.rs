@@ -1,4 +1,4 @@
-use launcher_api::{ContentPage, ContentSearch, Pagination};
+use launcher_api::{ContentFiles, ContentPage, ContentSearch, Pagination};
 
 pub(crate) mod curseforge;
 
@@ -23,6 +23,15 @@ pub(crate) fn nothing_found(page: ContentPage) -> ContentSearch {
     let page = page.clamped();
     ContentSearch {
         projects: Vec::new(),
+        pagination: pagination(page.page, page.limit, 0),
+    }
+}
+
+/// The page of a project's files that holds none, also for a page the site is not asked for.
+pub(crate) fn no_files(page: ContentPage) -> ContentFiles {
+    let page = page.clamped();
+    ContentFiles {
+        files: Vec::new(),
         pagination: pagination(page.page, page.limit, 0),
     }
 }

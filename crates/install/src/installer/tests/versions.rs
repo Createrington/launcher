@@ -60,11 +60,27 @@ async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
         .map(|loader| (loader.version.as_str(), loader.stable))
         .collect();
     assert_eq!(names, [("0.29.2", true), ("0.30.2-beta.1", false)]);
+    publish_versions(
+        &site,
+        &[
+            version(&site, "1.21.1", ASSETS),
+            version(&site, "1.19", &[]),
+            version(&site, "1.18.2", &[]),
+        ],
+    );
     assert!(installers
-        .loader_versions(LoaderKind::Quilt, "1.99")
+        .loader_versions(LoaderKind::Quilt, "1.19")
         .await
         .unwrap()
         .is_empty());
+    assert!(matches!(
+        installers.loader_versions(LoaderKind::Quilt, "9.9.9").await,
+        Err(InstallError::UnknownVersion(id)) if id == "9.9.9"
+    ));
+    assert!(matches!(
+        installers.loader_versions(LoaderKind::Quilt, "1.18.2").await,
+        Err(InstallError::UnsupportedVersion(id)) if id == "1.18.2"
+    ));
 }
 
 #[tokio::test]
@@ -122,6 +138,14 @@ async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecr
     assert_eq!(
         names(&first_line),
         [("47.1.106".to_owned(), true), ("47.1.5".to_owned(), true)]
+    );
+    publish_versions(
+        &site,
+        &[
+            version(&site, "1.21.1", ASSETS),
+            version(&site, "1.19.4", &[]),
+            version(&site, "1.19", &[]),
+        ],
     );
     assert!(installers
         .loader_versions(LoaderKind::NeoForge, "1.19.4")

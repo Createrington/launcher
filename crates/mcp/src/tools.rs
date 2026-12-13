@@ -189,7 +189,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
     Tool {
         name: "diagnostics",
         title: "Read the diagnostic report",
-        description: "The launcher's diagnostic report as text, for troubleshooting: the computer, every instance, the settings, and the last lines of the launcher's log and of the log of the game that ran last. The player's name is masked. The player may be asked in the launcher's window before it is handed over, which can take a while.",
+        description: "The launcher's diagnostic report as text, for troubleshooting: the computer, every instance, the settings, and the last lines of the launcher's log and of the log of the game that ran last. Access tokens and the name of the computer's user are masked; the player's Minecraft name is not. The player may be asked in the launcher's window before it is handed over, which can take a while.",
         arguments: &[],
         changes_nothing: true,
         needs: Needs::Permission(ToolArea::Logs),
