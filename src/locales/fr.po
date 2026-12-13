@@ -565,7 +565,7 @@ msgid "Add instance"
 msgstr "Ajouter une instance"
 
 #: src/lib/settings-search.ts
-msgid "Add it to the configuration of your AI client"
+msgid "Add it to the MCP servers of your AI client"
 msgstr ""
 
 #: src/pages/modpack/contents/components/add-content-dialog.tsx
@@ -1087,11 +1087,6 @@ msgstr "Code de couleur"
 msgid "Color picker"
 msgstr "Sélecteur de couleur"
 
-#. Setting: the command line that starts the MCP server
-#: src/lib/settings-search.ts
-msgid "Command"
-msgstr ""
-
 #: src/lib/hooks.ts
 msgid "Command the game is started through"
 msgstr "Commande par laquelle le jeu est démarré"
@@ -1109,6 +1104,11 @@ msgstr "Les commandes s’exécutent dans le dossier de l’instance, sans shell
 #: src/pages/downloads/downloads-page.tsx
 msgid "Completed"
 msgstr "Terminés"
+
+#. Setting: the entry that adds the launcher to the MCP servers of an AI client
+#: src/lib/settings-search.ts
+msgid "Configuration"
+msgstr ""
 
 #. Section of an instance: its mods, resource packs and shaders
 #: src/lib/sections.ts
@@ -1212,7 +1212,7 @@ msgid "Copy seed"
 msgstr "Copier le seed"
 
 #: src/pages/settings/components/ai-client-rows.tsx
-msgid "Copy the command"
+msgid "Copy the configuration"
 msgstr ""
 
 #: src/pages/settings/components/troubleshooting-rows.tsx

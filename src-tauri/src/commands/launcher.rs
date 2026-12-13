@@ -39,9 +39,11 @@ pub(crate) fn launcher_info() -> LauncherInfo {
 
 /// `None` when the launcher cannot tell where its own program lies.
 #[tauri::command]
-pub(crate) fn ai_client_line() -> Option<String> {
-    mcp::line()
-        .inspect_err(|error| log::warn!("the line for an AI client cannot be told: {error}"))
+pub(crate) fn ai_client_configuration() -> Option<String> {
+    mcp::configuration()
+        .inspect_err(|error| {
+            log::warn!("the configuration for an AI client cannot be told: {error}");
+        })
         .ok()
 }
 

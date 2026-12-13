@@ -5,7 +5,7 @@ import { t } from "@lingui/core/macro";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { useCopied } from "@/hooks/use-copied";
 import { useLoaded } from "@/hooks/use-loaded";
-import { getAiClientLine } from "@/lib/launcher";
+import { getAiClientConfiguration } from "@/lib/launcher";
 import { SETTINGS } from "@/lib/settings-search";
 import { showFailure } from "@/components/toasts/show";
 import {
@@ -18,37 +18,37 @@ import {
 
 const ROWS = SETTINGS.integrations;
 
-function LineRow() {
-  const line = useLoaded(getAiClientLine).value;
+function ConfigurationRow() {
+  const configuration = useLoaded(getAiClientConfiguration).value;
   const { copied, flash } = useCopied();
 
   function copy() {
-    if (!line) return;
+    if (!configuration) return;
     navigator.clipboard
-      .writeText(line)
+      .writeText(configuration)
       .then(() => flash())
       .catch(showFailure);
   }
 
   return (
     <SettingBlock
-      setting={ROWS.aiClientLine}
+      setting={ROWS.aiClientConfiguration}
       className="flex min-h-9 items-center justify-between gap-4"
     >
       <div className="shrink-0">
-        <SettingText setting={ROWS.aiClientLine} />
+        <SettingText setting={ROWS.aiClientConfiguration} />
       </div>
       <div className="flex min-w-0 items-center gap-2">
         <Input
           readOnly
           spellCheck={false}
-          aria-label={i18n._(ROWS.aiClientLine.name)}
-          value={line ?? ""}
+          aria-label={i18n._(ROWS.aiClientConfiguration.name)}
+          value={configuration ?? ""}
           className="w-72 min-w-0 font-mono text-xs"
         />
         <SettingAction
-          label={copied === null ? t`Copy the command` : t`Copied`}
-          disabled={!line}
+          label={copied === null ? t`Copy the configuration` : t`Copied`}
+          disabled={!configuration}
           onClick={copy}
         >
           {copied === null ? <Copy /> : <Check />}
@@ -73,7 +73,7 @@ export function AiClientRows() {
           onCheckedChange={(on) => draft.change({ aiClients: on })}
         />
       </SettingRow>
-      <LineRow />
+      <ConfigurationRow />
     </SettingsSection>
   );
 }

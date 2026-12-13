@@ -214,13 +214,14 @@ export const SETTINGS = {
       hint: msg`Let AI clients on this computer use the launcher`,
       words: ["AI", "Model Context Protocol", "agent", "assistant"],
     },
-    aiClientLine: {
+    aiClientConfiguration: {
       name: msg({
-        message: "Command",
-        comment: "Setting: the command line that starts the MCP server",
+        message: "Configuration",
+        comment:
+          "Setting: the entry that adds the launcher to the MCP servers of an AI client",
       }),
-      hint: msg`Add it to the configuration of your AI client`,
-      words: ["AI", "MCP", "Model Context Protocol", "copy"],
+      hint: msg`Add it to the MCP servers of your AI client`,
+      words: ["AI", "Model Context Protocol", "command", "JSON", "copy"],
     },
   }),
   storage: settingsOf("storage", {

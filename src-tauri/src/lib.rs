@@ -350,7 +350,7 @@ pub fn run() {
             #[cfg(translate)]
             commands::translate::translate_saved_reveal,
             commands::launcher::launcher_info,
-            commands::launcher::ai_client_line,
+            commands::launcher::ai_client_configuration,
             commands::launcher::crash_last_take,
             commands::launcher::apply_open,
             commands::launcher::link_open,

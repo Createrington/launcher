@@ -69,9 +69,9 @@ async fn answered(app: &AppHandle, question: &str) -> Option<String> {
     Some(launcher.answer(question).await)
 }
 
-/// The line an AI client is configured with to start this launcher as its tool provider.
-pub(crate) fn line() -> io::Result<String> {
-    Ok(launcher_mcp::line_of(&program()?))
+/// The entry an AI client's configuration takes to start this launcher as its tool provider.
+pub(crate) fn configuration() -> io::Result<String> {
+    Ok(launcher_mcp::configuration_of(&program()?))
 }
 
 fn program() -> io::Result<PathBuf> {
