@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Switch } from "@createrington/ui";
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
+import { AiClientRows } from "@/pages/settings/components/ai-client-rows";
 import { CurseforgeKeyRow } from "@/pages/settings/components/curseforge-key-row";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { SETTINGS } from "@/lib/settings-search";
@@ -73,6 +74,7 @@ export function IntegrationsRows() {
       <SettingsSection>
         <CurseforgeKeyRow />
       </SettingsSection>
+      <AiClientRows />
       <ConfirmDialog
         open={confirmingServer}
         title={t`Show server on Discord?`}
