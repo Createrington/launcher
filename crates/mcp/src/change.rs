@@ -274,7 +274,7 @@ impl<A: PackSource + AppContent, P: Player> Launcher<'_, A, P> {
         };
         let instance = may_change().await?;
         let installer = self.installers.of(&instance);
-        let planned = self.planned(&instance, &installer, &change).await?;
+        let planned = Box::pin(self.planned(&instance, &installer, &change)).await?;
         if planned.changes_nothing() {
             return Ok(joined(json!({ "changed": false }), planned.left_out()));
         }
@@ -287,7 +287,7 @@ impl<A: PackSource + AppContent, P: Player> Launcher<'_, A, P> {
         }
         // The plan may have waited for the player for minutes: the game can have started since.
         may_change().await?;
-        Ok(self.carried_out(&installer, &planned).await)
+        Ok(Box::pin(self.carried_out(&installer, &planned)).await)
     }
 
     async fn planned(
@@ -344,10 +344,10 @@ impl<A: PackSource + AppContent, P: Player> Launcher<'_, A, P> {
 
         let switched = [(&change.switch_off, false), (&change.switch_on, true)];
         if switched.iter().any(|(paths, _)| !paths.is_empty()) {
-            let contents = installer
-                .listing()
-                .contents(self.app, self.modrinth, &self.curseforge(), false)
-                .await?;
+            let curseforge = self.curseforge();
+            let listing = installer.listing();
+            let contents = listing.contents(self.app, self.modrinth, &curseforge, false);
+            let contents = Box::pin(contents).await?;
             for (paths, enabled) in switched {
                 for path in paths {
                     let held = contents.items.iter().find(|item| item.entry.path == *path);

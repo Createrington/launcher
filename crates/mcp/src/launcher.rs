@@ -140,7 +140,7 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
             return Answer::Failed(refusal.to_owned());
         }
         log::info!("an AI client called {name}");
-        match self.answered(asked, &rules).await {
+        match Box::pin(self.answered(asked, &rules)).await {
             Ok(told) => Answer::Done(told::without_nulls(told)),
             Err(Unanswered(why)) => {
                 log::info!("the call of {name} by an AI client has no answer: {why}");
@@ -151,7 +151,7 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
 
     async fn answered(&self, asked: Asked, rules: &AiClientRules) -> Result<Value, Unanswered> {
         match asked {
-            Asked::ContentChange(change) => self.content_changed(change, rules).await,
+            Asked::ContentChange(change) => Box::pin(self.content_changed(change, rules)).await,
             Asked::InstancesList(Nothing {}) => Ok(self.instances().await?),
             Asked::InstanceContents(of) => {
                 let installer = self.installer(&of.instance).await?;
@@ -1107,5 +1107,30 @@ mod tests {
 
         assert_eq!(parts.times_asked(), 0);
         assert!(!held.is_switched_off());
+    }
+
+    // The thread that answers a question has 16 MiB. A megabyte here leaves room for the real app and the shell around it, whose futures are larger than this bench's.
+    #[test]
+    fn a_change_is_answered_within_a_megabyte_of_stack() {
+        let answered = std::thread::Builder::new()
+            .stack_size(1024 * 1024)
+            .spawn(|| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(async {
+                    let held = Held::with_a_mod("mcp-change-stack").await;
+                    held.parts.settings.manage_content(&held.instance).await;
+                    held.parts.let_instances(Permission::Allow).await;
+                    let missing = held.change(json!({ "update": ["mods/none.jar"] }));
+                    held.parts.failed(&missing).await;
+                    held.parts.answered(&held.switch_off()).await
+                })
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(matches!(answered, Answer::Done(_)));
     }
 }
