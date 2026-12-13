@@ -16,15 +16,17 @@ use crate::{
     tools::{Tool, TOOLS},
 };
 
-const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+// 2025-03-26 is left out: it alone makes a server take several messages as one batch.
+const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2024-11-05"];
 const SERVER_NAME: &str = "createrington-launcher";
 const INSTRUCTIONS: &str = "Tools of the Createrington Launcher, a Minecraft launcher on the player's computer. They answer only while the launcher is open. The player decides in the launcher's settings what an AI client may do, so a tool may be missing, and the launcher may ask the player before it answers.";
-const MOST_CALLS_AT_ONCE: usize = 8;
+const MOST_AT_ONCE: usize = 8;
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+const BUSY: i64 = -32000;
 
 /// The running launcher, as the process on stdio reaches it.
 pub trait Reached: Sync {
@@ -54,7 +56,7 @@ struct Client<W> {
     output: Mutex<W>,
     // `None` until the client lists the tools: before that it has nothing to list again.
     withheld_when_listed: Mutex<Option<Vec<String>>>,
-    calls: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    waiting: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -71,26 +73,34 @@ impl<W: Write> Client<W> {
         output.flush()
     }
 
-    fn begin(&self, id: &Value) -> Arc<AtomicBool> {
+    fn begin(&self, id: &Value) -> Option<Arc<AtomicBool>> {
+        let mut waiting = locked(&self.waiting);
+        if waiting.len() >= MOST_AT_ONCE {
+            return None;
+        }
         let given_up = Arc::new(AtomicBool::new(false));
-        locked(&self.calls).insert(id.to_string(), Arc::clone(&given_up));
-        given_up
+        waiting.insert(id.to_string(), Arc::clone(&given_up));
+        Some(given_up)
     }
 
     fn give_up(&self, id: &Value) {
-        if let Some(given_up) = locked(&self.calls).get(&id.to_string()) {
+        if let Some(given_up) = locked(&self.waiting).get(&id.to_string()) {
             given_up.store(true, Ordering::Relaxed);
         }
     }
 
     fn give_up_all(&self) {
-        for given_up in locked(&self.calls).values() {
+        for given_up in locked(&self.waiting).values() {
             given_up.store(true, Ordering::Relaxed);
         }
     }
 
-    fn finish(&self, id: Value, given_up: &AtomicBool, heard: Heard) -> io::Result<()> {
-        locked(&self.calls).remove(&id.to_string());
+    fn end(&self, id: &Value) {
+        locked(&self.waiting).remove(&id.to_string());
+    }
+
+    fn called(&self, id: Value, given_up: &AtomicBool, heard: Heard) -> io::Result<()> {
+        self.end(&id);
         // A client that took its call back, or is gone, reads no answer to it.
         if given_up.load(Ordering::Relaxed) {
             return Ok(());
@@ -99,6 +109,25 @@ impl<W: Write> Client<W> {
         if heard.withheld.is_some_and(|now| self.lists_other_than(now)) {
             self.write(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }))?;
         }
+        Ok(())
+    }
+
+    fn listing(&self, id: Value, given_up: &AtomicBool, launcher: &impl Reached) -> io::Result<()> {
+        // Without a launcher to ask, every tool is told: a call then says that the launcher is not open.
+        let withheld = launcher.withheld().unwrap_or_default();
+        self.end(&id);
+        if given_up.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let tools: Vec<Value> = TOOLS
+            .iter()
+            .filter(|tool| !tool.is_among(&withheld))
+            .map(Tool::listed)
+            .collect();
+        // Held across the write: what is remembered as told is the list the client reads last.
+        let mut told = locked(&self.withheld_when_listed);
+        self.write(&result(id, json!({ "tools": tools })))?;
+        *told = Some(withheld);
         Ok(())
     }
 
@@ -112,18 +141,6 @@ impl<W: Write> Client<W> {
             _ => false,
         }
     }
-
-    fn listed(&self, launcher: &impl Reached) -> Value {
-        // Without a launcher to ask, every tool is told: a call then says that the launcher is not open.
-        let withheld = launcher.withheld().unwrap_or_default();
-        let tools: Vec<Value> = TOOLS
-            .iter()
-            .filter(|tool| !tool.is_among(&withheld))
-            .map(Tool::listed)
-            .collect();
-        *locked(&self.withheld_when_listed) = Some(withheld);
-        json!({ "tools": tools })
-    }
 }
 
 enum Request {
@@ -134,7 +151,7 @@ enum Request {
     TakenBack(Value),
 }
 
-/// Answers the requests of an AI client, one JSON message a line, until `input` ends. A call is taken to `launcher` on a thread of its own, so the client is heard while it waits: one it takes back, and every one still waiting when the input ends, is given up. Nothing but messages is written to `output`.
+/// Answers the requests of an AI client, one JSON message a line, until `input` ends. A call and a listing of the tools are taken to `launcher` on a thread of their own, so the client is heard while they wait: one it takes back, and every one still waiting when the input ends, is given up, and one that comes while as many wait as are taken at once is refused at once. Nothing but messages is written to `output`.
 pub fn serve(
     input: impl BufRead,
     output: impl Write + Send,
@@ -144,7 +161,7 @@ pub fn serve(
     let client = Client {
         output: Mutex::new(output),
         withheld_when_listed: Mutex::new(None),
-        calls: Mutex::new(HashMap::new()),
+        waiting: Mutex::new(HashMap::new()),
     };
     let client = &client;
     thread::scope(|scope| {
@@ -157,21 +174,26 @@ pub fn serve(
                 match request_of(&line, version) {
                     Request::Answered(answer) => client.write(&answer)?,
                     Request::Unanswered => {}
-                    Request::Listing(id) => client.write(&result(id, client.listed(launcher)))?,
-                    Request::TakenBack(id) => client.give_up(&id),
-                    Request::Call { id, call } => {
-                        let given_up = client.begin(&id);
-                        let answer = move || {
-                            let heard = launcher.called(&call, &given_up);
+                    Request::Listing(id) => match client.begin(&id) {
+                        Some(given_up) => {
                             // A write that fails here fails for the reader of the input too, which ends the serving.
-                            let _ = client.finish(id, &given_up, heard);
-                        };
-                        if locked(&client.calls).len() > MOST_CALLS_AT_ONCE {
-                            answer();
-                        } else {
-                            scope.spawn(answer);
+                            scope.spawn(move || client.listing(id, &given_up, launcher));
                         }
-                    }
+                        None => client.write(&failure(id, BUSY, &too_many()))?,
+                    },
+                    Request::TakenBack(id) => client.give_up(&id),
+                    Request::Call { id, call } => match client.begin(&id) {
+                        Some(given_up) => {
+                            scope.spawn(move || {
+                                let heard = launcher.called(&call, &given_up);
+                                client.called(id, &given_up, heard)
+                            });
+                        }
+                        None => {
+                            let refused = tool_result(Answer::Failed(too_many()));
+                            client.write(&result(id, refused))?;
+                        }
+                    },
                 }
             }
             Ok(())
@@ -179,6 +201,10 @@ pub fn serve(
         client.give_up_all();
         served
     })
+}
+
+fn too_many() -> String {
+    format!("The Createrington Launcher answers {MOST_AT_ONCE} requests of an AI client at a time. Wait for one of them to be answered, then ask again.")
 }
 
 fn request_of(line: &str, version: &str) -> Request {
@@ -252,6 +278,7 @@ fn failure(id: Value, code: i64, message: &str) -> Value {
 mod tests {
     use std::{
         io::{Cursor, Read},
+        sync::{atomic::AtomicUsize, mpsc},
         time::{Duration, Instant},
     };
 
@@ -365,14 +392,80 @@ mod tests {
         }
     }
 
+    // A client whose lines the test sends one at a time, and whose input ends when the sender is dropped.
+    struct Fed {
+        lines: mpsc::Receiver<String>,
+        line: Cursor<Vec<u8>>,
+    }
+
+    impl Fed {
+        fn by() -> (mpsc::Sender<String>, Self) {
+            let (send, lines) = mpsc::channel();
+            let line = Cursor::new(Vec::new());
+            (send, Self { lines, line })
+        }
+    }
+
+    impl Read for Fed {
+        fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+            let read = self.fill_buf()?.read(into)?;
+            self.consume(read);
+            Ok(read)
+        }
+    }
+
+    impl BufRead for Fed {
+        fn fill_buf(&mut self) -> io::Result<&[u8]> {
+            if self.line.fill_buf()?.is_empty() {
+                if let Ok(line) = self.lines.recv() {
+                    self.line = Cursor::new(format!("{line}\n").into_bytes());
+                }
+            }
+            self.line.fill_buf()
+        }
+
+        fn consume(&mut self, read: usize) {
+            self.line.consume(read);
+        }
+    }
+
+    fn until(what: &str, is_so: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !is_so() {
+            assert!(started.elapsed() < Duration::from_secs(5), "never: {what}");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     fn served(input: &str, messages: usize, launcher: &impl Reached) -> Vec<Value> {
         let written = Written::default();
+        // A last line without its end is not read before the wait for its own answer.
+        let sent = format!("{}\n", input.trim_end_matches('\n'));
         let client = Waiting {
-            sent: Cursor::new(input.as_bytes().to_vec()),
+            sent: Cursor::new(sent.into_bytes()),
             written: written.clone(),
             messages,
         };
         serve(client, written.clone(), "1.2.3", launcher).unwrap();
+        written.lines()
+    }
+
+    // A client that reads the answer to each line before it sends the next.
+    fn served_in_turn(lines: &[&str], messages: usize, launcher: &impl Reached) -> Vec<Value> {
+        let written = Written::default();
+        let (send, client) = Fed::by();
+        thread::scope(|scope| {
+            let serving = scope.spawn(|| serve(client, written.clone(), "1.2.3", launcher));
+            for (sent, line) in lines.iter().enumerate() {
+                until("the answer to the line before", || {
+                    written.lines().len() >= sent
+                });
+                send.send((*line).to_owned()).unwrap();
+            }
+            until("every message", || written.lines().len() >= messages);
+            drop(send);
+            serving.join().unwrap().unwrap();
+        });
         written.lines()
     }
 
@@ -401,15 +494,61 @@ mod tests {
             answers[0]["result"]["capabilities"],
             json!({ "tools": { "listChanged": true } })
         );
-        assert_eq!(answers[1]["id"], "two");
-        let tools = answers[1]["result"]["tools"].as_array().unwrap();
+        let answer_to = |id: Value| answers.iter().find(|answer| answer["id"] == id).unwrap();
+        let tools = answer_to(json!("two"))["result"]["tools"]
+            .as_array()
+            .unwrap();
         assert_eq!(tools.len(), TOOLS.len());
         assert_eq!(tools[0]["name"], "instances_list");
         assert_eq!(tools[0]["inputSchema"]["type"], "object");
         assert_eq!(
-            answers[2],
+            *answer_to(json!(3)),
             json!({ "jsonrpc": "2.0", "id": 3, "result": {} })
         );
+    }
+
+    #[test]
+    fn a_client_of_every_version_the_launcher_speaks_is_greeted_in_it_lists_the_tools_and_calls_one(
+    ) {
+        for version in VERSIONS {
+            let greeting = json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": version,
+                    "capabilities": {},
+                    "clientInfo": { "name": "client", "version": "1" },
+                },
+            });
+            let input = [
+                greeting.to_string(),
+                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.to_owned(),
+            ];
+            let greeted = served(&input.join("\n"), 2, &Launcher::answering(unasked));
+            assert_eq!(greeted[0]["result"]["protocolVersion"], version);
+            let tools = greeted[1]["result"]["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), TOOLS.len(), "{version}");
+
+            let called = served(
+                r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"instances_list","arguments":{}}}"#,
+                1,
+                &Launcher::answering(|call, _| Answer::Done(json!(call.name))),
+            );
+            assert_eq!(called[0]["result"]["isError"], false, "{version}");
+            assert_eq!(called[0]["result"]["content"][0]["text"], "instances_list");
+        }
+    }
+
+    #[test]
+    fn a_version_whose_messages_come_in_batches_is_not_one_the_launcher_speaks() {
+        let answers = served(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
+            1,
+            &Launcher::answering(unasked),
+        );
+        assert_eq!(answers[0]["result"]["protocolVersion"], VERSIONS[0]);
     }
 
     #[test]
@@ -456,7 +595,7 @@ mod tests {
 
         let same =
             Launcher::answering(|_, _| Answer::Done(json!([]))).withholding(Some(&[DIAGNOSTICS]));
-        let answers = served(&format!("{LIST}\n{CALL}\n"), 2, &same);
+        let answers = served_in_turn(&[LIST, CALL], 2, &same);
         assert_eq!(answers.len(), 2);
         assert_eq!(answers[1]["id"], 2);
 
@@ -471,7 +610,7 @@ mod tests {
             },
             withheld,
         };
-        let answers = served(&format!("{LIST}\n{CALL}\n"), 3, &allowed_meanwhile);
+        let answers = served_in_turn(&[LIST, CALL], 3, &allowed_meanwhile);
         assert_eq!(answers.len(), 3);
         assert_eq!(
             answers[0]["result"]["tools"].as_array().unwrap().len(),
@@ -483,6 +622,55 @@ mod tests {
         let never_listed =
             Launcher::answering(|_, _| Answer::Done(json!([]))).withholding(Some(&[DIAGNOSTICS]));
         assert_eq!(served(&format!("{CALL}\n"), 1, &never_listed).len(), 1);
+    }
+
+    #[test]
+    fn a_listing_the_client_takes_back_is_not_remembered_as_what_it_was_told() {
+        let line = |id: usize, method: &str, params: Value| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
+        };
+        let withheld = Arc::new(Mutex::new(Some(names(&[DIAGNOSTICS]))));
+        let launcher = Launcher {
+            called: |_: &Call, _: &AtomicBool| {
+                // Time for the listing that was taken back to end before this call does: it is what must leave no trace.
+                thread::sleep(Duration::from_millis(30));
+                Answer::Done(json!([]))
+            },
+            withheld: Arc::clone(&withheld),
+        };
+        let written = Written::default();
+        let (send, client) = Fed::by();
+        let answers = |count: usize| until("the answers", || written.lines().len() >= count);
+
+        thread::scope(|scope| {
+            let serving = scope.spawn(|| serve(client, written.clone(), "1.2.3", &launcher));
+            send.send(line(1, "tools/list", json!({}))).unwrap();
+            answers(1);
+            {
+                // No listing is answered while this is held, so the second one is taken back before it is.
+                let mut allowed_meanwhile = locked(&withheld);
+                *allowed_meanwhile = Some(Vec::new());
+                send.send(line(2, "tools/list", json!({}))).unwrap();
+                let taken_back = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 2 } });
+                send.send(taken_back.to_string()).unwrap();
+                send.send(line(3, "ping", json!({}))).unwrap();
+                answers(2);
+            }
+            send.send(line(4, "tools/call", json!({ "name": "instances_list" })))
+                .unwrap();
+            answers(4);
+            drop(send);
+            serving.join().unwrap().unwrap();
+        });
+
+        let answers = written.lines();
+        assert_eq!(answers.len(), 4);
+        assert_eq!(answers[1]["id"], 3);
+        assert_eq!(answers[2]["id"], 4);
+        assert_eq!(
+            answers[3],
+            json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" })
+        );
     }
 
     #[test]
@@ -502,7 +690,7 @@ mod tests {
             withheld,
         };
 
-        let answers = served(&format!("{LIST}\n{CALL}\n"), 2, &starting_again);
+        let answers = served_in_turn(&[LIST, CALL], 2, &starting_again);
 
         assert_eq!(answers.len(), 2);
         assert_eq!(answers[1]["id"], 2);
@@ -589,6 +777,78 @@ mod tests {
     }
 
     #[test]
+    fn a_client_with_as_many_calls_waiting_as_are_taken_at_once_is_refused_more_and_still_heard() {
+        let call = |id: usize, tool: &str| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": tool } })
+                .to_string()
+        };
+        let ended = AtomicUsize::new(0);
+        let launcher = Launcher::answering(|call, given_up| {
+            if call.name == DIAGNOSTICS {
+                until_given_up(call, given_up);
+                ended.fetch_add(1, Ordering::Relaxed);
+            }
+            Answer::Done(json!(call.name))
+        });
+        let written = Written::default();
+        let (send, client) = Fed::by();
+        let told = |send: &mpsc::Sender<String>, line: String| send.send(line).unwrap();
+        let answers = |count: usize| {
+            until("the answers", || written.lines().len() >= count);
+            written.lines()
+        };
+
+        thread::scope(|scope| {
+            let serving = scope.spawn(|| serve(client, written.clone(), "1.2.3", &launcher));
+            for id in 1..=MOST_AT_ONCE {
+                told(&send, call(id, DIAGNOSTICS));
+            }
+
+            told(&send, call(9, "instances_list"));
+            let refused = &answers(1)[0];
+            assert_eq!(refused["id"], 9);
+            assert_eq!(refused["result"]["isError"], true);
+            assert_eq!(refused["result"]["content"][0]["text"], too_many());
+
+            told(
+                &send,
+                r#"{"jsonrpc":"2.0","id":10,"method":"tools/list"}"#.to_owned(),
+            );
+            let unlisted = &answers(2)[1];
+            assert_eq!(unlisted["id"], 10);
+            assert_eq!(unlisted["error"]["code"], BUSY);
+
+            told(
+                &send,
+                r#"{"jsonrpc":"2.0","id":11,"method":"ping"}"#.to_owned(),
+            );
+            assert_eq!(
+                answers(3)[2],
+                json!({ "jsonrpc": "2.0", "id": 11, "result": {} })
+            );
+
+            told(
+                &send,
+                r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#
+                    .to_owned(),
+            );
+            until("the call taken back ends", || {
+                ended.load(Ordering::Relaxed) == 1
+            });
+            told(&send, call(12, "instances_list"));
+            let taken = &answers(4)[3];
+            assert_eq!(taken["id"], 12);
+            assert_eq!(taken["result"]["isError"], false);
+
+            drop(send);
+            serving.join().unwrap().unwrap();
+        });
+
+        assert_eq!(ended.load(Ordering::Relaxed), MOST_AT_ONCE);
+        assert_eq!(written.lines().len(), 4);
+    }
+
+    #[test]
     fn calls_are_answered_as_they_finish_and_each_under_its_own_id() {
         let answers = served(
             concat!(
@@ -659,8 +919,12 @@ mod tests {
         let written = Written::default();
         let client = Waiting {
             sent: Cursor::new(
-                br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"instances_list"}}"#
-                    .to_vec(),
+                concat!(
+                    r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"instances_list"}}"#,
+                    "\n",
+                )
+                .as_bytes()
+                .to_vec(),
             ),
             written: written.clone(),
             messages: 1,

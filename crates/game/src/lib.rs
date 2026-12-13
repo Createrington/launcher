@@ -54,7 +54,7 @@ pub use preferences::{
     InterfaceScale, InterfaceScaleSetting, Language, Opening, Permission, Preferences,
     PreferencesChange, ReduceMotion, StartPage, Theme,
 };
-pub use settings::{Playtime, Settings, StartSettings, WindowSettings};
+pub use settings::{AiClientRules, Playtime, Settings, StartSettings, WindowSettings};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
 pub use stored::{LastView, ParallelDownloadsSetting};
