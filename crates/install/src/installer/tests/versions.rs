@@ -8,6 +8,14 @@ async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
         root: _root,
         ..
     } = installers("installer-fabric-versions").await;
+    publish_versions(
+        &site,
+        &[
+            version(&site, "1.21.1", ASSETS),
+            version(&site, "1.19", &[]),
+            version(&site, "1.18.2", &[]),
+        ],
+    );
     site.page(
         "/meta/versions/intermediary/1.21.1",
         serde_json::to_vec(&json!([{"version": "1.21.1"}])).unwrap(),
@@ -60,14 +68,6 @@ async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
         .map(|loader| (loader.version.as_str(), loader.stable))
         .collect();
     assert_eq!(names, [("0.29.2", true), ("0.30.2-beta.1", false)]);
-    publish_versions(
-        &site,
-        &[
-            version(&site, "1.21.1", ASSETS),
-            version(&site, "1.19", &[]),
-            version(&site, "1.18.2", &[]),
-        ],
-    );
     assert!(installers
         .loader_versions(LoaderKind::Quilt, "1.19")
         .await
@@ -91,13 +91,23 @@ async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecr
         root: _root,
         ..
     } = installers("installer-maven-versions").await;
+    publish_versions(
+        &site,
+        &[
+            version(&site, "1.21.1", ASSETS),
+            version(&site, "1.20.1", &[]),
+            version(&site, "1.19.4", &[]),
+            version(&site, "1.19", &[]),
+            version(&site, "1.18.2", &[]),
+        ],
+    );
     site.page(
         "/maven/net/neoforged/neoforge/maven-metadata.xml",
         b"<metadata><versioning><versions><version>21.1.0-beta</version><version>21.1.9</version><version>21.10.64</version><version>26.3.0.94</version><version>21.1.10</version></versions></versioning></metadata>",
     );
     site.page(
         "/maven/net/minecraftforge/forge/maven-metadata.xml",
-        b"<metadata><versioning><versions><version>1.21.1-52.1.2</version><version>1.21.10-60.1.18</version><version>1.21.1-52.1.20</version></versions></versioning></metadata>",
+        b"<metadata><versioning><versions><version>1.18.2-40.2.0</version><version>1.21.1-52.1.2</version><version>1.21.10-60.1.18</version><version>1.21.1-52.1.20</version></versions></versioning></metadata>",
     );
     site.page(
         "/maven/net/neoforged/forge/maven-metadata.xml",
@@ -139,19 +149,18 @@ async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecr
         names(&first_line),
         [("47.1.106".to_owned(), true), ("47.1.5".to_owned(), true)]
     );
-    publish_versions(
-        &site,
-        &[
-            version(&site, "1.21.1", ASSETS),
-            version(&site, "1.19.4", &[]),
-            version(&site, "1.19", &[]),
-        ],
-    );
     assert!(installers
         .loader_versions(LoaderKind::NeoForge, "1.19.4")
         .await
         .unwrap()
         .is_empty());
+    // Forge publishes for 1.18.2, which the launcher makes no instance for: every loader answers the same.
+    for loader in [LoaderKind::Forge, LoaderKind::NeoForge] {
+        assert!(matches!(
+            installers.loader_versions(loader, "1.18.2").await,
+            Err(InstallError::UnsupportedVersion(id)) if id == "1.18.2"
+        ));
+    }
 }
 
 #[tokio::test]
