@@ -85,6 +85,29 @@ impl Asked {
     }
 }
 
+impl Asked {
+    /// The instance the call is about, when it is about one.
+    pub(crate) const fn instance(&self) -> Option<&InstanceId> {
+        match self {
+            Self::InstanceContents(ContentsOf { instance, .. })
+            | Self::ContentSearch(ContentSearch { instance, .. })
+            | Self::ContentDetails(ContentProject { instance, .. })
+            | Self::ContentVersions(ContentFiles { instance, .. })
+            | Self::ContentUpdates(OfInstance { instance })
+            | Self::GameLog(LogOf { instance, .. })
+            | Self::CrashReport(ReportOf { instance, .. })
+            | Self::ContentChange(ContentChange { instance, .. }) => Some(instance),
+            Self::InstancesList(_)
+            | Self::ModpackSearch(_)
+            | Self::ModpackDetails(_)
+            | Self::ModpackVersions(_)
+            | Self::MinecraftVersions(_)
+            | Self::LoaderVersions(_)
+            | Self::Diagnostics(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Nothing {}

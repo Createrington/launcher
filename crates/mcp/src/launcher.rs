@@ -86,7 +86,7 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
         match area.permission(rules) {
             Permission::Allow => None,
             Permission::Off => {
-                log::info!("an AI client called {name}, which the player keeps off, refused");
+                log::info!("the player keeps {name} off, refused");
                 Some(area.turned_off())
             }
             Permission::Ask => match self.player.asked(asking).await {
@@ -124,13 +124,20 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
                 return Answer::Failed(format!("The arguments of {name} are not right: {why}."));
             }
         };
+        log::info!("an AI client called {name}");
+        if let Some(instance) = asked.instance() {
+            if let Err(error) = self.instances.find(instance).await {
+                log::info!("the call of {name} by an AI client has no answer: {error}");
+                return Answer::Failed(error.to_string());
+            }
+        }
         let refusal = match tool.needs {
             Needs::Nothing => None,
             Needs::Permission(area) => self.refusal_of(&name, Asking::about(area), &rules).await,
             // Its own question comes with the plan, once there is one. A tool the player keeps off is refused before anything is worked out.
             Needs::PlanAllowed(area) => match area.permission(&rules) {
                 Permission::Off => {
-                    log::info!("an AI client called {name}, which the player keeps off, refused");
+                    log::info!("the player keeps {name} off, refused");
                     Some(area.turned_off())
                 }
                 Permission::Ask | Permission::Allow => None,
@@ -139,7 +146,6 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
         if let Some(refusal) = refusal {
             return Answer::Failed(refusal.to_owned());
         }
-        log::info!("an AI client called {name}");
         match Box::pin(self.answered(asked, &rules)).await {
             Ok(told) => Answer::Done(told::without_nulls(told)),
             Err(Unanswered(why)) => {
@@ -787,6 +793,11 @@ mod tests {
             .failed(r#"{"name":"diagnostics","arguments":{"lines":7}}"#)
             .await;
         assert!(wrong.starts_with("The arguments of diagnostics are not right:"));
+        for tool in ["game_log", "crash_report", "content_change"] {
+            let gone = json!({ "name": tool, "arguments": { "instance": "gone" } });
+            let why = parts.failed(&gone.to_string()).await;
+            assert_eq!(why, InstallError::UnknownInstance.to_string(), "{tool}");
+        }
         assert_eq!(parts.times_asked(), 0);
     }
 
