@@ -54,6 +54,15 @@ pub struct StartSettings {
     pub set_aside: Option<PathBuf>,
 }
 
+/// What the player lets AI clients do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AiClientRules {
+    /// Whether an AI client the player runs may call the launcher's tools. Not until the player turns it on.
+    pub served: bool,
+    /// What an AI client may do with the diagnostic report and the logs. Nothing until chosen otherwise.
+    pub logs: Permission,
+}
+
 /// The settings of the launcher and of each instance, as their files hold them: one file for the launcher, one in the folder of every instance that has a setting of its own. Every read and every change of those files goes through here.
 pub struct Settings {
     path: PathBuf,
@@ -208,14 +217,13 @@ impl Settings {
         self.read_launcher().await.interface_scale
     }
 
-    /// Whether an AI client the player runs may call the launcher's tools. Not until the player turns it on.
-    pub async fn serves_ai_clients(&self) -> bool {
-        self.read_launcher().await.preferences.ai_clients
-    }
-
-    /// What an AI client may do with the diagnostic report and the logs. Nothing until chosen otherwise.
-    pub async fn ai_client_logs(&self) -> Permission {
-        self.read_launcher().await.preferences.ai_client_logs
+    /// What the player lets AI clients do, as it stands at one moment: one read of the settings, however many tools are decided by it.
+    pub async fn ai_client_rules(&self) -> AiClientRules {
+        let preferences = self.read_launcher().await.preferences;
+        AiClientRules {
+            served: preferences.ai_clients,
+            logs: preferences.ai_client_logs,
+        }
     }
 
     /// The colours of the window. Dark until chosen otherwise.

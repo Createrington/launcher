@@ -4,8 +4,8 @@ use launcher_api::{AppContent, ContentFilters, ContentPage, PackSource, CONTENT_
 use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Remembering, Searches};
 use launcher_core::time::seconds_now;
 use launcher_game::{
-    crash_report_lines, crash_reports, game_logs_folder, Game, LinesAsked, LinesFrom, Mask,
-    Permission, Settings,
+    crash_report_lines, crash_reports, game_logs_folder, AiClientRules, Game, LinesAsked,
+    LinesFrom, Mask, Permission, Settings,
 };
 use launcher_install::{InstallError, Installer, Installers, InstanceId, Instances};
 use serde_json::{json, Value};
@@ -67,34 +67,22 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
             Ok(Question::Tools) => None,
             Err(_) => Some(Answer::Failed(UNREADABLE.to_owned())),
         };
+        let rules = self.settings.ai_client_rules().await;
         Said {
             answer,
-            withheld: Some(self.withheld().await),
+            withheld: Some(withheld_by(&rules)),
         }
         .written()
     }
 
-    async fn withheld(&self) -> Vec<String> {
-        let mut withheld = Vec::new();
-        for tool in &TOOLS {
-            if let Needs::Permission(area) = tool.needs {
-                if self.permission_in(area).await == Permission::Off {
-                    withheld.push(tool.name.to_owned());
-                }
-            }
-        }
-        withheld
-    }
-
-    async fn permission_in(&self, area: ToolArea) -> Permission {
-        match area {
-            ToolArea::Logs => self.settings.ai_client_logs().await,
-        }
-    }
-
     // `None` once the player lets the call through.
-    async fn refusal_of(&self, name: &str, area: ToolArea) -> Option<&'static str> {
-        match self.permission_in(area).await {
+    async fn refusal_of(
+        &self,
+        name: &str,
+        area: ToolArea,
+        rules: &AiClientRules,
+    ) -> Option<&'static str> {
+        match area.permission(rules) {
             Permission::Allow => None,
             Permission::Off => {
                 log::info!("an AI client called {name}, which the player keeps off, refused");
@@ -119,7 +107,8 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
 
     async fn answer_to(&self, call: Call) -> Answer {
         let name = call.name.clone();
-        if !self.settings.serves_ai_clients().await {
+        let rules = self.settings.ai_client_rules().await;
+        if !rules.served {
             log::info!("an AI client called {name} while AI clients are off, refused");
             return Answer::Failed(TURNED_OFF.to_owned());
         }
@@ -135,7 +124,7 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
             }
         };
         if let Needs::Permission(area) = tool.needs {
-            if let Some(refusal) = self.refusal_of(&name, area).await {
+            if let Some(refusal) = self.refusal_of(&name, area, &rules).await {
                 return Answer::Failed(refusal.to_owned());
             }
         }
@@ -360,6 +349,17 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
             Site::Modrinth => launcher_content::Site::Modrinth(self.modrinth),
         })
     }
+}
+
+fn withheld_by(rules: &AiClientRules) -> Vec<String> {
+    TOOLS
+        .iter()
+        .filter(|tool| match tool.needs {
+            Needs::Permission(area) => area.permission(rules) == Permission::Off,
+            Needs::Nothing => false,
+        })
+        .map(|tool| tool.name.to_owned())
+        .collect()
 }
 
 fn lines_asked(
@@ -690,6 +690,21 @@ mod tests {
 
         parts.let_logs(Permission::Ask).await;
         assert_eq!(parts.said(r#""tools""#).await.withheld, Some(Vec::new()));
+    }
+
+    #[test]
+    fn every_tool_of_an_area_is_withheld_or_told_by_the_one_rule_of_that_area() {
+        let rules = |logs| AiClientRules { served: true, logs };
+        let of_logs: Vec<String> = TOOLS
+            .iter()
+            .filter(|tool| tool.needs == Needs::Permission(ToolArea::Logs))
+            .map(|tool| tool.name.to_owned())
+            .collect();
+        assert!(of_logs.len() > 1);
+
+        assert_eq!(withheld_by(&rules(Permission::Off)), of_logs);
+        assert_eq!(withheld_by(&rules(Permission::Ask)), [] as [String; 0]);
+        assert_eq!(withheld_by(&rules(Permission::Allow)), [] as [String; 0]);
     }
 
     #[tokio::test]

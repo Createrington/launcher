@@ -1,5 +1,6 @@
 use std::future::Future;
 
+use launcher_game::{AiClientRules, Permission};
 use serde::Serialize;
 
 /// An area of the launcher the player rules on for AI clients: nothing, each time after asking, or without asking.
@@ -12,6 +13,13 @@ pub enum ToolArea {
 }
 
 impl ToolArea {
+    /// What the player's rules say about the area.
+    pub(crate) const fn permission(self, rules: &AiClientRules) -> Permission {
+        match self {
+            Self::Logs => rules.logs,
+        }
+    }
+
     /// What the model is told about a tool of an area the player keeps off.
     pub(crate) const fn turned_off(self) -> &'static str {
         match self {
