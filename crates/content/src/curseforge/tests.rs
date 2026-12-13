@@ -612,6 +612,36 @@ fn session_errors_of_the_app_are_kept_apart_from_a_needed_update() {
 }
 
 #[tokio::test]
+async fn a_page_past_the_results_curseforge_lists_is_empty_without_asking_the_app() {
+    let app = FakeApp::default();
+    let curseforge = Curseforge::new(&app);
+    let page_of = |page| ContentPage { page, limit: 20 };
+    let query = |page| ContentQuery {
+        text: "x".into(),
+        kind: ContentKind::Mod,
+        target: ContentTarget::default(),
+        filters: ContentFilters::default(),
+        page: page_of(page),
+    };
+
+    let last = curseforge.search(&query(499)).await.unwrap();
+    assert_eq!(app.asked.lock().unwrap().len(), 1);
+    assert!(last.projects.is_empty());
+
+    for past in [500, 9999, u32::MAX] {
+        let found = curseforge.search(&query(past)).await.unwrap();
+        assert!(found.projects.is_empty());
+        assert_eq!(found.pagination.page, past);
+        let files = curseforge
+            .files("1", &ContentTarget::default(), page_of(past))
+            .await
+            .unwrap();
+        assert!(files.files.is_empty());
+    }
+    assert_eq!(app.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn pages_are_asked_for_within_what_the_app_accepts() {
     let app = FakeApp::default();
     let curseforge = Curseforge::new(&app);

@@ -10,17 +10,23 @@ use crate::{
     api::CurseforgeApi,
     error::ContentError,
     key::CurseforgeKey,
+    offered::CURSEFORGE_MOST_RESULTS,
     shared::{
         curseforge::{
             details_of, fingerprints_of, id_of, identified_of, ids_of, newest_of, not_found,
         },
-        non_empty, nothing_found,
+        no_files, non_empty, nothing_found,
     },
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, PackFit,
         ProjectDetails,
     },
 };
+
+/// Whether the app answers `page`: it refuses one that reaches past the results CurseForge lists.
+fn is_listed(page: ContentPage) -> bool {
+    page.offset() + u64::from(page.limit) <= u64::from(CURSEFORGE_MOST_RESULTS)
+}
 
 /// CurseForge, asked through the main app as the signed-in player, because no CurseForge key ships in the launcher. With the player's own key set, CurseForge is asked directly first, and through the app while it does not answer with the key, and again for good once it refuses that key.
 pub struct Curseforge<A> {
@@ -89,8 +95,12 @@ impl<A: AppContent> Curseforge<A> {
     }
 
     async fn app_search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
+        let page = query.page.clamped();
+        if !is_listed(page) {
+            return Ok(nothing_found(page));
+        }
         let query = ContentQuery {
-            page: query.page.clamped(),
+            page,
             ..query.clone()
         };
         self.app.search_content(&query).await.map_err(app_error)
@@ -133,8 +143,12 @@ impl<A: AppContent> Curseforge<A> {
         page: ContentPage,
     ) -> Result<ContentFiles, ContentError> {
         let id = id_of(project_id).ok_or_else(not_found)?;
+        let page = page.clamped();
+        if !is_listed(page) {
+            return Ok(no_files(page));
+        }
         self.app
-            .content_files(id, target, page.clamped())
+            .content_files(id, target, page)
             .await
             .map_err(app_error)
     }

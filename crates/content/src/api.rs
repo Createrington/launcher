@@ -25,7 +25,7 @@ use crate::{
         curseforge::{
             details_of, fingerprints_of, id_of, identified_of, ids_of, newest_of, not_found,
         },
-        distinct, non_empty, nothing_found, pagination,
+        distinct, no_files, non_empty, nothing_found, pagination,
     },
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, PackFit,
@@ -54,13 +54,6 @@ pub struct CurseforgeApi {
 fn page_size_within(page: ContentPage) -> u32 {
     let left = MOST_RESULTS.saturating_sub(page.offset());
     page.limit.min(u32::try_from(left).unwrap_or(u32::MAX))
-}
-
-fn empty(page: ContentPage) -> ContentFiles {
-    ContentFiles {
-        files: Vec::new(),
-        pagination: pagination(page.page, page.limit, 0),
-    }
 }
 
 impl CurseforgeApi {
@@ -298,7 +291,7 @@ impl ContentSource for CurseforgeApi {
         let project = self.project(id).await?.ok_or_else(not_found)?;
         let page = page.clamped();
         if page.offset() >= MOST_RESULTS {
-            return Ok(empty(page));
+            return Ok(no_files(page));
         }
         let mut pairs = vec![
             ("index", page.offset().to_string()),
