@@ -437,6 +437,10 @@ impl<A: PackSource + AppContent, P: Player> Launcher<'_, A, P> {
                         )));
                     };
                     if item.entry.enabled == enabled {
+                        planned.already_there.push(json!({
+                            "name": item.title,
+                            "path": path,
+                        }));
                         continue;
                     }
                     let row = EntryShown {

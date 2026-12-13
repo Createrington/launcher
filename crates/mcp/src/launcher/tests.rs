@@ -689,6 +689,7 @@ async fn a_change_that_changes_nothing_or_names_what_is_not_there_asks_nobody() 
         panic!("a file that is on already is no failure");
     };
     assert_eq!(told["changed"], false);
+    assert_eq!(told["already_there"][0]["path"], "mods/sodium.jar");
 
     let empty = parts.failed(&held.change(json!({}))).await;
     assert_eq!(empty, "The call names no change.");
