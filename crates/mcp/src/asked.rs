@@ -20,8 +20,32 @@ pub enum Answer {
     Failed(String),
 }
 
-impl Answer {
-    /// The answer as the running launcher hands it to the process on stdio.
+/// What the process on stdio asks the running launcher.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Question {
+    Call(Call),
+    /// Which tools the player's permissions keep from an AI client.
+    Tools,
+}
+
+impl Question {
+    pub(crate) fn written(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+/// What the running launcher says to a question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Said {
+    /// The answer to a call. None to the question which tools are withheld.
+    pub(crate) answer: Option<Answer>,
+    /// The tools the player's permissions keep from an AI client at this moment, by name.
+    pub(crate) withheld: Vec<String>,
+}
+
+impl Said {
+    /// As the running launcher hands it to the process on stdio.
     pub(crate) fn written(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }

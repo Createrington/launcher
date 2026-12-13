@@ -2,23 +2,26 @@ use std::sync::Arc;
 
 use launcher_api::{AppContent, ContentFilters, ContentPage, PackSource, CONTENT_PAGE_SIZE};
 use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Remembering, Searches};
-use launcher_game::{Game, Mask, Settings};
+use launcher_game::{Game, Mask, Permission, Settings};
 use launcher_install::{InstallError, Installer, Installers, InstanceId, Instances};
 use serde_json::Value;
 
 use crate::{
-    asked::{content_loader, Answer, Asked, Call, Nothing, Site},
+    asked::{content_loader, Answer, Asked, Call, Nothing, Question, Said, Site},
+    permission::{Needs, Player, ToolArea, Verdict},
     told,
-    tools::Tool,
+    tools::{Tool, TOOLS},
 };
 
 const TURNED_OFF: &str = "The player has not turned on AI clients in the Createrington Launcher. Ask them to turn it on under Settings, Integrations, then try again.";
 const UNREADABLE: &str = "The launcher could not read the call.";
+const DECLINED: &str = "The Createrington Launcher asked the player, who did not allow it.";
+const UNANSWERED: &str = "The Createrington Launcher asked the player and got no answer. Ask them to look at the launcher's window, then try again.";
 
 type Asking<'a, A> = Remembering<'a, launcher_content::Site<'a, &'a A>>;
 
-/// What of the running launcher the tools reach. `app` is the main app as the signed-in player.
-pub struct Launcher<'a, A> {
+/// What of the running launcher the tools reach. `app` is the main app as the signed-in player, `player` is where a question to the player goes.
+pub struct Launcher<'a, A, P> {
     pub settings: &'a Settings,
     pub instances: &'a Instances,
     pub installers: &'a Installers,
@@ -28,16 +31,65 @@ pub struct Launcher<'a, A> {
     pub modrinth: &'a Modrinth,
     pub curseforge_key: &'a Arc<CurseforgeKey>,
     pub searches: &'a Searches,
+    pub player: &'a P,
 }
 
-impl<'a, A: PackSource + AppContent> Launcher<'a, A> {
-    /// Answers a call as the process on stdio handed it over, in the text that process hands back. Nothing is called while the player has AI clients turned off.
+impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
+    /// Answers a question as the process on stdio handed it over, in the text that process hands back. Nothing is called while the player has AI clients turned off, and a tool that needs a permission only as far as the player gave it.
     pub async fn answer(&self, question: &str) -> String {
-        let answer = match serde_json::from_str::<Call>(question) {
-            Ok(call) => self.answer_to(call).await,
-            Err(_) => Answer::Failed(UNREADABLE.to_owned()),
+        let answer = match serde_json::from_str::<Question>(question) {
+            Ok(Question::Call(call)) => Some(self.answer_to(call).await),
+            Ok(Question::Tools) => None,
+            Err(_) => Some(Answer::Failed(UNREADABLE.to_owned())),
         };
-        answer.written()
+        Said {
+            answer,
+            withheld: self.withheld().await,
+        }
+        .written()
+    }
+
+    async fn withheld(&self) -> Vec<String> {
+        let mut withheld = Vec::new();
+        for tool in &TOOLS {
+            if let Needs::Permission(area) = tool.needs {
+                if self.permission_in(area).await == Permission::Off {
+                    withheld.push(tool.name.to_owned());
+                }
+            }
+        }
+        withheld
+    }
+
+    async fn permission_in(&self, area: ToolArea) -> Permission {
+        match area {
+            ToolArea::Logs => self.settings.ai_client_logs().await,
+        }
+    }
+
+    // `None` once the player lets the call through.
+    async fn refusal_of(&self, name: &str, area: ToolArea) -> Option<&'static str> {
+        match self.permission_in(area).await {
+            Permission::Allow => None,
+            Permission::Off => {
+                log::info!("an AI client called {name}, which the player keeps off, refused");
+                Some(area.turned_off())
+            }
+            Permission::Ask => match self.player.asked(area).await {
+                Verdict::Allowed => {
+                    log::info!("the player allowed an AI client to call {name}");
+                    None
+                }
+                Verdict::Declined => {
+                    log::info!("the player did not allow an AI client to call {name}");
+                    Some(DECLINED)
+                }
+                Verdict::Unanswered => {
+                    log::info!("the player did not answer whether an AI client may call {name}");
+                    Some(UNANSWERED)
+                }
+            },
+        }
     }
 
     async fn answer_to(&self, call: Call) -> Answer {
@@ -46,10 +98,10 @@ impl<'a, A: PackSource + AppContent> Launcher<'a, A> {
             log::info!("an AI client called {name} while AI clients are off, refused");
             return Answer::Failed(TURNED_OFF.to_owned());
         }
-        if Tool::named(&name).is_none() {
+        let Some(tool) = Tool::named(&name) else {
             log::warn!("an AI client called {name}, which is no tool");
             return Answer::Failed(format!("This launcher has no tool named {name}."));
-        }
+        };
         let asked = match Asked::of(call) {
             Ok(asked) => asked,
             Err(why) => {
@@ -57,6 +109,11 @@ impl<'a, A: PackSource + AppContent> Launcher<'a, A> {
                 return Answer::Failed(format!("The arguments of {name} are not right: {why}."));
             }
         };
+        if let Needs::Permission(area) = tool.needs {
+            if let Some(refusal) = self.refusal_of(&name, area).await {
+                return Answer::Failed(refusal.to_owned());
+            }
+        }
         log::info!("an AI client called {name}");
         match self.answered(asked).await {
             Ok(told) => Answer::Done(told::without_nulls(told)),
@@ -228,7 +285,12 @@ fn page_of(page: u32) -> ContentPage {
 
 #[cfg(test)]
 mod tests {
-    use std::{future::Future, path::Path, pin::Pin};
+    use std::{
+        future::Future,
+        path::Path,
+        pin::Pin,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
 
     use launcher_api::{
         ApiError, AppSession, Build, ContentCategory, ContentFile, ContentFileBatch, ContentFiles,
@@ -334,7 +396,20 @@ mod tests {
         }
     }
 
+    struct Says {
+        verdict: Verdict,
+        asked: AtomicUsize,
+    }
+
+    impl Player for Says {
+        async fn asked(&self, _: ToolArea) -> Verdict {
+            self.asked.fetch_add(1, Ordering::Relaxed);
+            self.verdict
+        }
+    }
+
     struct Parts {
+        player: Says,
         settings: Arc<Settings>,
         instances: Instances,
         installers: Installers,
@@ -364,6 +439,10 @@ mod tests {
                 curseforge_key: None,
             };
             Self {
+                player: Says {
+                    verdict: Verdict::Declined,
+                    asked: AtomicUsize::new(0),
+                },
                 installers: Installers::new(root, instances.clone(), app, sites).unwrap(),
                 game: Game::new(Arc::clone(&settings), root.join("logs")),
                 mask: Mask::of_this_user(),
@@ -375,7 +454,7 @@ mod tests {
             }
         }
 
-        fn launcher(&self) -> Launcher<'_, NoApp> {
+        fn launcher(&self) -> Launcher<'_, NoApp, Says> {
             Launcher {
                 settings: &self.settings,
                 instances: &self.instances,
@@ -386,22 +465,46 @@ mod tests {
                 modrinth: &self.modrinth,
                 curseforge_key: &self.curseforge_key,
                 searches: &self.searches,
+                player: &self.player,
             }
         }
 
-        async fn turn_on(&self) {
+        async fn choose(&self, preferences: PreferencesChange) {
             let change = LauncherChange {
-                preferences: PreferencesChange {
-                    ai_clients: Some(true),
-                    ..PreferencesChange::default()
-                },
+                preferences,
                 ..LauncherChange::default()
             };
             self.settings.save_launcher_settings(change).await.unwrap();
         }
 
-        async fn answered(&self, question: &str) -> Answer {
-            serde_json::from_str(&self.launcher().answer(question).await).unwrap()
+        async fn turn_on(&self) {
+            self.choose(PreferencesChange {
+                ai_clients: Some(true),
+                ..PreferencesChange::default()
+            })
+            .await;
+        }
+
+        async fn let_logs(&self, permission: Permission) {
+            self.choose(PreferencesChange {
+                ai_client_logs: Some(permission),
+                ..PreferencesChange::default()
+            })
+            .await;
+        }
+
+        async fn said(&self, question: &str) -> Said {
+            let said = self.launcher().answer(question).await;
+            serde_json::from_str(&said).unwrap()
+        }
+
+        async fn answered(&self, call: &str) -> Answer {
+            let said = self.said(&format!(r#"{{"call":{call}}}"#)).await;
+            said.answer.unwrap()
+        }
+
+        fn times_asked(&self) -> usize {
+            self.player.asked.load(Ordering::Relaxed)
         }
 
         async fn failed(&self, question: &str) -> String {
@@ -454,7 +557,8 @@ mod tests {
             parts.failed(r#"{"name":"settings_save"}"#).await,
             "This launcher has no tool named settings_save."
         );
-        assert_eq!(parts.failed("not a call").await, UNREADABLE);
+        let unread = parts.said("not a question").await;
+        assert_eq!(unread.answer, Some(Answer::Failed(UNREADABLE.to_owned())));
 
         let wrong = parts
             .failed(r#"{"name":"instance_contents","arguments":{"instance":7}}"#)
@@ -463,6 +567,81 @@ mod tests {
             wrong.starts_with("The arguments of instance_contents are not right:"),
             "{wrong}"
         );
+    }
+
+    const DIAGNOSTICS: &str = r#"{"name":"diagnostics"}"#;
+
+    #[tokio::test]
+    async fn a_tool_of_an_area_the_player_keeps_off_is_withheld_and_refused_without_asking() {
+        let root = Scratch::new("mcp-logs-off");
+        let parts = Parts::in_folder(&root);
+        parts.turn_on().await;
+
+        assert_eq!(parts.failed(DIAGNOSTICS).await, ToolArea::Logs.turned_off());
+        assert_eq!(parts.times_asked(), 0);
+        let tools = parts.said(r#""tools""#).await;
+        assert_eq!(tools.answer, None);
+        assert_eq!(tools.withheld, ["diagnostics"]);
+
+        parts.let_logs(Permission::Ask).await;
+        assert_eq!(parts.said(r#""tools""#).await.withheld, [] as [&str; 0]);
+    }
+
+    #[tokio::test]
+    async fn a_tool_of_an_area_the_player_is_asked_about_is_answered_as_the_player_says() {
+        let root = Scratch::new("mcp-logs-ask");
+        let mut parts = Parts::in_folder(&root);
+        parts.turn_on().await;
+        parts.let_logs(Permission::Ask).await;
+
+        assert_eq!(parts.failed(DIAGNOSTICS).await, DECLINED);
+        assert_eq!(parts.times_asked(), 1);
+
+        parts.player.verdict = Verdict::Unanswered;
+        assert_eq!(parts.failed(DIAGNOSTICS).await, UNANSWERED);
+
+        parts.player.verdict = Verdict::Allowed;
+        let Answer::Done(report) = parts.answered(DIAGNOSTICS).await else {
+            panic!("the report is not told");
+        };
+        assert!(report.as_str().is_some_and(|report| !report.is_empty()));
+        assert_eq!(parts.times_asked(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_tool_of_an_area_the_player_allows_is_answered_without_asking() {
+        let root = Scratch::new("mcp-logs-allow");
+        let parts = Parts::in_folder(&root);
+        parts.turn_on().await;
+        parts.let_logs(Permission::Allow).await;
+
+        assert!(matches!(parts.answered(DIAGNOSTICS).await, Answer::Done(_)));
+        assert_eq!(parts.times_asked(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_player_is_not_asked_about_a_call_that_is_refused_anyway() {
+        let root = Scratch::new("mcp-logs-unasked");
+        let parts = Parts::in_folder(&root);
+        parts.let_logs(Permission::Ask).await;
+
+        assert_eq!(parts.failed(DIAGNOSTICS).await, TURNED_OFF);
+
+        parts.turn_on().await;
+        let wrong = parts
+            .failed(r#"{"name":"diagnostics","arguments":{"lines":7}}"#)
+            .await;
+        assert!(wrong.starts_with("The arguments of diagnostics are not right:"));
+        assert_eq!(parts.times_asked(), 0);
+    }
+
+    #[tokio::test]
+    async fn only_what_reads_nothing_personal_is_answered_without_a_permission() {
+        let personal = ["diagnostics"];
+        for tool in &TOOLS {
+            let needs_one = matches!(tool.needs, Needs::Permission(_));
+            assert_eq!(needs_one, personal.contains(&tool.name), "{}", tool.name);
+        }
     }
 
     #[tokio::test]

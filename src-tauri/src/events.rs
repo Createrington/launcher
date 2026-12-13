@@ -18,6 +18,7 @@ pub(crate) enum EventName {
     BackingUp,
     LaunchRequest,
     Membership,
+    AiClientAsks,
 }
 
 impl EventName {
@@ -31,6 +32,7 @@ impl EventName {
             Self::BackingUp => "backing-up",
             Self::LaunchRequest => "launch-request",
             Self::Membership => "membership",
+            Self::AiClientAsks => "ai-client-asks",
         }
     }
 }

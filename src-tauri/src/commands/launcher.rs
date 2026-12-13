@@ -7,6 +7,7 @@ use launcher_core::{
     notes::{self, ReleaseNotes},
 };
 use launcher_game::{Mask, UiReport};
+use launcher_mcp::{Asks, ClientAsk};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -21,6 +22,17 @@ impl PendingCrash {
     pub(crate) fn new(crash: Option<LastCrash>) -> Self {
         Self(Mutex::new(crash))
     }
+}
+
+/// The questions AI clients have for the player that wait for an answer, the oldest first.
+#[tauri::command]
+pub(crate) fn ai_client_asks(asks: State<'_, Asks>) -> Vec<ClientAsk> {
+    asks.waiting()
+}
+
+#[tauri::command]
+pub(crate) fn ai_client_ask_answer(asks: State<'_, Asks>, id: u32, allowed: bool) {
+    asks.answer(id, allowed);
 }
 
 #[tauri::command]
