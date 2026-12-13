@@ -3,7 +3,10 @@ use std::io::{self, BufRead, Write};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::tools::{Answer, Call, Tool, TOOLS};
+use crate::{
+    asked::{Answer, Call},
+    tools::{Tool, TOOLS},
+};
 
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER_NAME: &str = "createrington-launcher";
@@ -93,7 +96,8 @@ fn called(params: Value) -> Result<Call, String> {
 
 fn tool_result(answer: Answer) -> Value {
     let (text, failed) = match answer {
-        Answer::Done(value) => (value.to_string(), false),
+        Answer::Done(Value::String(text)) => (text, false),
+        Answer::Done(told) => (told.to_string(), false),
         Answer::Failed(why) => (why, true),
     };
     json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
@@ -183,6 +187,18 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(text).unwrap(),
             json!([{ "id": "a", "name": "Créé" }])
+        );
+    }
+
+    #[test]
+    fn an_answer_that_is_a_text_is_handed_on_as_it_is() {
+        let answers = served(
+            r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"diagnostics"}}"#,
+            |_| Answer::Done(json!("Launcher 1.2.3\nWindows 11")),
+        );
+        assert_eq!(
+            answers[0]["result"]["content"][0]["text"],
+            "Launcher 1.2.3\nWindows 11"
         );
     }
 

@@ -2686,6 +2686,8 @@ dependencies = [
 name = "launcher-mcp"
 version = "0.6.3"
 dependencies = [
+ "launcher-api",
+ "launcher-content",
  "launcher-core",
  "launcher-game",
  "launcher-install",

@@ -8,6 +8,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+launcher-api = { path = "../api" }
+launcher-content = { path = "../content" }
 launcher-game = { path = "../game" }
 launcher-install = { path = "../install" }
 log.workspace = true

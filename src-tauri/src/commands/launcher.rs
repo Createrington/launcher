@@ -12,7 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     error::{ShellError, ShellFailure},
-    open, window,
+    mcp, open, window,
 };
 
 pub(crate) struct PendingCrash(Mutex<Option<LastCrash>>);
@@ -35,6 +35,14 @@ pub(crate) fn crash_last_take(pending: State<'_, PendingCrash>) -> Option<LastCr
 #[tauri::command]
 pub(crate) fn launcher_info() -> LauncherInfo {
     config::launcher_info()
+}
+
+/// `None` when the launcher cannot tell where its own program lies.
+#[tauri::command]
+pub(crate) fn ai_client_line() -> Option<String> {
+    mcp::line()
+        .inspect_err(|error| log::warn!("the line for an AI client cannot be told: {error}"))
+        .ok()
 }
 
 #[tauri::command]

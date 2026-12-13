@@ -138,10 +138,6 @@ fn manage_instances_and_pages(
 ) -> SetupResult<()> {
     let instances = Instances::new(&root, config::channel());
     app.manage(instances.clone());
-    app.manage(launcher_mcp::Launcher::new(
-        Arc::clone(&app.state::<Arc<Settings>>()),
-        instances.clone(),
-    ));
     let app_host = AppHost {
         base_url: config::api_base_url().to_owned(),
         build,
@@ -354,6 +350,7 @@ pub fn run() {
             #[cfg(translate)]
             commands::translate::translate_saved_reveal,
             commands::launcher::launcher_info,
+            commands::launcher::ai_client_line,
             commands::launcher::crash_last_take,
             commands::launcher::apply_open,
             commands::launcher::link_open,

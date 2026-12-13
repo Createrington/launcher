@@ -382,7 +382,7 @@ pub struct ContentItem {
 
 impl ContentEntry {
     /// The project the entry belongs to, when a record names one.
-    pub(crate) fn project_key(&self) -> Option<ProjectKey> {
+    pub fn project_key(&self) -> Option<ProjectKey> {
         match &self.origin {
             ContentOrigin::Pack {
                 project_id: Some(id),

@@ -1,18 +1,21 @@
 use std::{
     io,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
+use launcher_auth::Auth;
+use launcher_content::{CurseforgeKey, Modrinth, Searches};
 use launcher_core::{
     config,
     instance::{self, AskError, Question},
 };
-use launcher_install::Layout;
-use launcher_mcp::{Answer, Call, Launcher};
+use launcher_game::{Game, Mask, Settings};
+use launcher_install::{Installers, Instances, Layout};
+use launcher_mcp::{Answer, Call, Launcher, ARGUMENT};
 use tauri::{AppHandle, Manager};
 
-const ARGUMENT: &str = "--mcp";
 const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
 const NOT_OPEN: &str =
     "The Createrington Launcher is not open. Ask the player to open it, then try again.";
@@ -71,12 +74,48 @@ fn failed(why: &str) -> Answer {
 
 /// Answers a call an AI client's process handed over.
 pub(crate) fn answer(app: &AppHandle, question: Question) {
-    // A question can come before the launcher has set up what answers it.
-    let answer = match app.try_state::<Launcher>() {
-        Some(launcher) => tauri::async_runtime::block_on(launcher.answer(question.text())),
-        None => serde_json::to_string(&failed(STARTING)).unwrap_or_default(),
-    };
+    let answer = tauri::async_runtime::block_on(answered(app, question.text()))
+        .unwrap_or_else(|| serde_json::to_string(&failed(STARTING)).unwrap_or_default());
     if let Err(error) = question.answer(answer) {
         log::warn!("an AI client could not be answered: {error}");
     }
+}
+
+// `None` for a question that comes before the launcher has set up what answers it.
+async fn answered(app: &AppHandle, question: &str) -> Option<String> {
+    let settings = app.try_state::<Arc<Settings>>()?;
+    let instances = app.try_state::<Instances>()?;
+    let installers = app.try_state::<Installers>()?;
+    let game = app.try_state::<Game>()?;
+    let mask = app.try_state::<Mask>()?;
+    let auth = app.try_state::<Auth>()?;
+    let modrinth = app.try_state::<Arc<Modrinth>>()?;
+    let curseforge_key = app.try_state::<Arc<CurseforgeKey>>()?;
+    let searches = app.try_state::<Searches>()?;
+    let launcher = Launcher {
+        settings: settings.inner(),
+        instances: instances.inner(),
+        installers: installers.inner(),
+        game: game.inner(),
+        mask: mask.inner(),
+        app: auth.inner(),
+        modrinth: modrinth.inner(),
+        curseforge_key: curseforge_key.inner(),
+        searches: searches.inner(),
+    };
+    Some(launcher.answer(question).await)
+}
+
+/// The line an AI client is configured with to start this launcher as its tool provider.
+pub(crate) fn line() -> io::Result<String> {
+    Ok(launcher_mcp::line_of(&program()?))
+}
+
+fn program() -> io::Result<PathBuf> {
+    // Inside an AppImage the running program lies in a mount that is gone once the launcher closes: the file to start is the AppImage.
+    #[cfg(target_os = "linux")]
+    if let Some(image) = std::env::var_os("APPIMAGE") {
+        return Ok(PathBuf::from(image));
+    }
+    std::env::current_exe()
 }
