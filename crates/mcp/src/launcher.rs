@@ -37,7 +37,7 @@ impl<'a, A: PackSource + AppContent> Launcher<'a, A> {
             Ok(call) => self.answer_to(call).await,
             Err(_) => Answer::Failed(UNREADABLE.to_owned()),
         };
-        serde_json::to_string(&answer).unwrap_or_default()
+        answer.written()
     }
 
     async fn answer_to(&self, call: Call) -> Answer {

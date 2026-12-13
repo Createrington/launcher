@@ -20,6 +20,13 @@ pub enum Answer {
     Failed(String),
 }
 
+impl Answer {
+    /// The answer as the running launcher hands it to the process on stdio.
+    pub(crate) fn written(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
 /// A call the launcher knows how to answer, with the arguments it takes. A variant is named as its tool is.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "name", content = "arguments", rename_all = "snake_case")]
