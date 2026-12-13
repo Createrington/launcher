@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use launcher_api::{AppContent, ContentFile, PackSource, Project, ProjectSource};
 use launcher_game::AiClientRules;
@@ -97,15 +97,24 @@ struct Switch {
     enabled: bool,
 }
 
+struct Named {
+    site: Site,
+    plan: ContentPlan,
+    needed_by: Option<String>,
+}
+
 #[derive(Default)]
 struct Planned {
     installs: Vec<Install>,
     switches: Vec<Switch>,
     shown: ChangeShown,
-    planned: HashSet<String>,
+    // The file each dependency was shown as, by project.
+    dependencies: HashMap<String, String>,
+    manual: HashSet<String>,
     unfit: Vec<String>,
     already_there: Vec<Value>,
     elsewhere: Vec<Value>,
+    named_twice: Vec<String>,
 }
 
 fn key(source: &ProjectSource, project_id: &str) -> String {
@@ -117,11 +126,32 @@ fn file_name_of(path: &str) -> &str {
 }
 
 impl Planned {
-    fn install(&mut self, site: Site, plan: ContentPlan) {
-        let project = &plan.project;
-        if !self.planned.insert(key(&project.source, &project.id)) {
-            return;
+    // A project the call names is brought by its own plan alone, in the file the call asked for: no other plan brings it along as a dependency, in another file or when its own install fails.
+    fn install_all(&mut self, named: Vec<Named>) {
+        let (asked, needed): (Vec<Named>, Vec<Named>) =
+            named.into_iter().partition(|each| each.needed_by.is_none());
+        let mut projects = HashSet::new();
+        let mut kept = Vec::new();
+        for each in asked.into_iter().chain(needed) {
+            let project = &each.plan.project;
+            if projects.insert(key(&project.source, &project.id)) {
+                kept.push(each);
+            } else if each.needed_by.is_none() {
+                self.named_twice.push(project.name.clone());
+            }
         }
+        for each in kept {
+            self.install(each, &projects);
+        }
+    }
+
+    fn install(&mut self, named: Named, named_projects: &HashSet<String>) {
+        let Named {
+            site,
+            plan,
+            needed_by,
+        } = named;
+        let project = &plan.project;
         let file = &plan.file;
         if file.download.url.is_none() {
             self.shown.not_added.push(manual(
@@ -129,7 +159,7 @@ impl Planned {
                 &project.name,
                 &file.file_name,
                 &file.page_url,
-                None,
+                needed_by,
             ));
             if let Some(same) = &plan.elsewhere {
                 self.elsewhere.push(json!({
@@ -150,9 +180,37 @@ impl Planned {
                 to: file.file_name.clone(),
                 size: file.size,
             }),
-            None => self.shown.added.push(added(project, file, None)),
+            None => self.shown.added.push(added(project, file, needed_by)),
         }
         let mut chosen = Vec::new();
+        for needed in self.needs_of(&plan, named_projects) {
+            chosen.push(needed.project_id.clone());
+            let shown = self
+                .dependencies
+                .get(&key(&needed.source, &needed.project_id));
+            if shown.is_some_and(|shown| *shown == needed.id) {
+                continue;
+            }
+            let known = plan.dependencies.iter().find_map(|dependency| {
+                let known = dependency.project.as_ref()?;
+                (dependency.project_id == needed.project_id).then_some(known)
+            });
+            let Some(known) = known else { continue };
+            self.dependencies
+                .insert(key(&needed.source, &needed.project_id), needed.id.clone());
+            let row = added(known, needed, Some(project.name.clone()));
+            self.shown.added.push(row);
+        }
+        self.installs.push(Install { site, plan, chosen });
+    }
+
+    fn needs_of<'a>(
+        &mut self,
+        plan: &'a ContentPlan,
+        named_projects: &HashSet<String>,
+    ) -> Vec<&'a ContentFile> {
+        let site = &plan.file.source;
+        let mut needs = Vec::new();
         for dependency in plan.dependencies.iter().filter(|needed| needed.required) {
             let known = dependency.project.as_ref();
             let name = known.map_or(&dependency.project_id, |project| &project.name);
@@ -163,29 +221,21 @@ impl Planned {
                     file_name,
                     page_url,
                 } => {
-                    if self
-                        .planned
-                        .insert(key(&file.source, &dependency.project_id))
-                    {
-                        let needed_by = Some(project.name.clone());
+                    let project = key(site, &dependency.project_id);
+                    if !named_projects.contains(&project) && self.manual.insert(project) {
+                        let needed_by = Some(plan.project.name.clone());
                         let row = manual(known, name, file_name, page_url, needed_by);
                         self.shown.not_added.push(row);
                     }
                 }
-                DependencyState::Install { file: needed } => {
-                    chosen.push(dependency.project_id.clone());
-                    let Some(known) = known else { continue };
-                    if self
-                        .planned
-                        .insert(key(&needed.source, &dependency.project_id))
-                    {
-                        let row = added(known, needed, Some(project.name.clone()));
-                        self.shown.added.push(row);
+                DependencyState::Install { file } => {
+                    if !named_projects.contains(&key(&file.source, &dependency.project_id)) {
+                        needs.push(file.as_ref());
                     }
                 }
             }
         }
-        self.installs.push(Install { site, plan, chosen });
+        needs
     }
 
     fn changes_nothing(&self) -> bool {
@@ -210,6 +260,7 @@ impl Planned {
             "not_added": manual,
             "already_there": self.already_there,
             "same_file_elsewhere": self.elsewhere,
+            "named_more_than_once": self.named_twice,
             "required_but_unavailable": self.unfit,
         })
     }
@@ -339,17 +390,37 @@ impl<A: PackSource + AppContent, P: Player> Launcher<'_, A, P> {
                 plans.push((site, plan.await?));
             }
         }
+        let mut named = Vec::new();
         for (site, mut plan) in plans {
-            if installer.adding().is_in_place(&plan).await {
-                planned.already_there.push(json!({
-                    "name": plan.project.name,
-                    "path": plan.replaces,
-                }));
+            if !installer.adding().is_in_place(&plan).await {
+                plan.look_elsewhere(self.modrinth).await;
+                named.push(Named {
+                    site,
+                    plan,
+                    needed_by: None,
+                });
                 continue;
             }
-            plan.look_elsewhere(self.modrinth).await;
-            planned.install(site, plan);
+            planned.already_there.push(json!({
+                "name": plan.project.name,
+                "path": plan.replaces,
+            }));
+            // The file is there, what it requires may not be: each missing one is planned as a file of its own.
+            for needed in planned.needs_of(&plan, &HashSet::new()) {
+                let Some(site) = Site::of(&needed.source) else {
+                    continue;
+                };
+                let source = self.asking(site);
+                let adding = installer.adding();
+                let sha1 = Some(needed.sha1.as_str());
+                named.push(Named {
+                    site,
+                    plan: adding.content_plan(&source, &needed.id, sha1).await?,
+                    needed_by: Some(plan.project.name.clone()),
+                });
+            }
         }
+        planned.install_all(named);
 
         let switched = [(&change.switch_off, false), (&change.switch_on, true)];
         if switched.iter().any(|(paths, _)| !paths.is_empty()) {
@@ -511,6 +582,14 @@ mod tests {
         }
     }
 
+    fn asked(plan: ContentPlan) -> Named {
+        Named {
+            site: Site::Modrinth,
+            plan,
+            needed_by: None,
+        }
+    }
+
     fn names(rows: &[FileShown]) -> Vec<(&str, Option<&str>)> {
         rows.iter()
             .map(|row| (row.file_name.as_str(), row.needed_by.as_deref()))
@@ -534,10 +613,11 @@ mod tests {
             needed("here", true, present),
             needed("nowhere", true, DependencyState::Unfit),
         ];
-        planned.install(Site::Modrinth, plan("first", true, first));
         let second = vec![needed("library", true, install("library"))];
-        planned.install(Site::Modrinth, plan("second", true, second));
-        planned.install(Site::Modrinth, plan("library", true, Vec::new()));
+        planned.install_all(vec![
+            asked(plan("first", true, first)),
+            asked(plan("second", true, second)),
+        ]);
 
         assert_eq!(
             names(&planned.shown.added),
@@ -556,18 +636,127 @@ mod tests {
     }
 
     #[test]
+    fn a_project_the_call_names_comes_in_the_file_it_asked_for_wherever_it_stands() {
+        let older = || {
+            let mut named = plan("library", true, Vec::new());
+            named.file.id = "library-v0".to_owned();
+            named.file.file_name = "library-0.jar".to_owned();
+            asked(named)
+        };
+        let needing = || {
+            let newest = vec![needed("library", true, install("library"))];
+            asked(plan("first", true, newest))
+        };
+        for named in [vec![needing(), older()], vec![older(), needing()]] {
+            let mut planned = Planned::default();
+            planned.install_all(named);
+
+            let mut shown = names(&planned.shown.added);
+            shown.sort_unstable();
+            assert_eq!(shown, [("first.jar", None), ("library-0.jar", None)]);
+            for install in &planned.installs {
+                assert!(install.chosen.is_empty(), "{}", install.plan.project.id);
+            }
+            assert!(planned.named_twice.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_project_named_twice_is_planned_once_and_told() {
+        let mut planned = Planned::default();
+        planned.install_all(vec![
+            asked(plan("first", true, Vec::new())),
+            asked(plan("first", true, Vec::new())),
+        ]);
+
+        assert_eq!(planned.installs.len(), 1);
+        assert_eq!(planned.shown.added.len(), 1);
+        assert_eq!(
+            planned.left_out()["named_more_than_once"],
+            json!(["Project first"])
+        );
+    }
+
+    #[test]
+    fn a_dependency_two_plans_want_in_different_files_is_shown_in_both() {
+        let mut other = file("library", true);
+        other.id = "library-v2".to_owned();
+        other.file_name = "library-2.jar".to_owned();
+        let wanted = DependencyState::Install {
+            file: Box::new(other),
+        };
+        let mut planned = Planned::default();
+        planned.install_all(vec![
+            asked(plan(
+                "first",
+                true,
+                vec![needed("library", true, install("library"))],
+            )),
+            asked(plan("second", true, vec![needed("library", true, wanted)])),
+        ]);
+
+        assert_eq!(
+            names(&planned.shown.added),
+            [
+                ("first.jar", None),
+                ("library.jar", Some("Project first")),
+                ("second.jar", None),
+                ("library-2.jar", Some("Project second")),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_file_in_place_requires_is_planned_as_a_file_of_its_own() {
+        let manual = DependencyState::Manual {
+            file_name: "blocked.jar".to_owned(),
+            page_url: "https://site.example/blocked".to_owned(),
+        };
+        let held = plan(
+            "held",
+            true,
+            vec![
+                needed("library", true, install("library")),
+                needed("extra", false, install("extra")),
+                needed("blocked", true, manual),
+                needed("nowhere", true, DependencyState::Unfit),
+            ],
+        );
+        let mut planned = Planned::default();
+
+        let needs = planned.needs_of(&held, &HashSet::new());
+        let needs: Vec<&str> = needs.iter().map(|file| file.id.as_str()).collect();
+        assert_eq!(needs, ["library-v1"]);
+        assert_eq!(
+            planned.shown.not_added[0].needed_by.as_deref(),
+            Some("Project held")
+        );
+        assert_eq!(planned.unfit, ["Project nowhere"]);
+
+        planned.install_all(vec![Named {
+            site: Site::Modrinth,
+            plan: plan("library", true, Vec::new()),
+            needed_by: Some("Project held".to_owned()),
+        }]);
+        assert_eq!(
+            names(&planned.shown.added),
+            [("library.jar", Some("Project held"))]
+        );
+        assert!(!planned.changes_nothing());
+    }
+
+    #[test]
     fn a_file_in_the_place_of_another_is_an_update_and_a_file_nobody_serves_changes_nothing() {
         let mut planned = Planned::default();
         let mut newer = plan("held", true, Vec::new());
         newer.replaces = Some("mods/held-old.jar".to_owned());
-        planned.install(Site::Modrinth, newer);
         let mut blocked = plan(
             "blocked",
             false,
             vec![needed("library", true, install("library"))],
         );
         blocked.elsewhere = Some(file("twin", true));
-        planned.install(Site::Curseforge, blocked);
+        planned.install_all(vec![asked(newer), asked(blocked)]);
 
         let shown = &planned.shown;
         assert!(shown.added.is_empty());
@@ -585,7 +774,7 @@ mod tests {
 
         let mut nothing = Planned::default();
         assert!(nothing.changes_nothing());
-        nothing.install(Site::Modrinth, plan("blocked", false, Vec::new()));
+        nothing.install_all(vec![asked(plan("blocked", false, Vec::new()))]);
         assert!(nothing.changes_nothing());
     }
 }
