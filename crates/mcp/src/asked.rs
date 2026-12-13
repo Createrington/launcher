@@ -70,6 +70,8 @@ pub(crate) enum Asked {
     GameLog(LogOf),
     CrashReport(ReportOf),
     ContentChange(ContentChange),
+    GameStart(OfInstance),
+    GameStatus(StatusOf),
 }
 
 impl Asked {
@@ -96,7 +98,9 @@ impl Asked {
             | Self::ContentUpdates(OfInstance { instance })
             | Self::GameLog(LogOf { instance, .. })
             | Self::CrashReport(ReportOf { instance, .. })
-            | Self::ContentChange(ContentChange { instance, .. }) => Some(instance),
+            | Self::ContentChange(ContentChange { instance, .. })
+            | Self::GameStart(OfInstance { instance })
+            | Self::GameStatus(StatusOf { instance, .. }) => Some(instance),
             Self::InstancesList(_)
             | Self::ModpackSearch(_)
             | Self::ModpackDetails(_)
@@ -116,6 +120,14 @@ pub(crate) struct Nothing {}
 #[serde(deny_unknown_fields)]
 pub(crate) struct OfInstance {
     pub(crate) instance: InstanceId,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StatusOf {
+    pub(crate) instance: InstanceId,
+    #[serde(default)]
+    pub(crate) wait_seconds: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

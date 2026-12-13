@@ -588,10 +588,6 @@ msgstr ""
 msgid "Add skin"
 msgstr ""
 
-#: src/lib/settings-search.ts
-msgid "Add, update and switch mods, resource packs and shaders"
-msgstr ""
-
 #: src/pages/modpack/options/options-page.tsx
 msgid "Add, update, disable and delete content"
 msgstr ""
@@ -970,6 +966,10 @@ msgstr ""
 
 #: src/components/ai-client-change.tsx
 msgid "Change the content of {instance}?"
+msgstr ""
+
+#: src/lib/settings-search.ts
+msgid "Change their content. Starting a game always asks first"
 msgstr ""
 
 #. Heading of the changes a release made
@@ -2467,6 +2467,10 @@ msgstr ""
 msgid "It asks to change what an instance holds."
 msgstr ""
 
+#: src/components/ai-client-ask.tsx
+msgid "It asks to start {instance}."
+msgstr ""
+
 #: src/lib/jvm.ts
 msgid "Java {version} by {vendor}"
 msgstr ""
@@ -2686,6 +2690,10 @@ msgstr ""
 
 #: src/components/ai-client-ask.tsx
 msgid "Let an AI client read your logs?"
+msgstr ""
+
+#: src/components/ai-client-ask.tsx
+msgid "Let an AI client start the game?"
 msgstr ""
 
 #: src/components/site-search/filters-dialog.tsx

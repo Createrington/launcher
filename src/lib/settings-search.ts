@@ -228,8 +228,8 @@ export const SETTINGS = {
         message: "Instances",
         comment: "Setting: what AI clients may do to the player's instances",
       }),
-      hint: msg`Add, update and switch mods, resource packs and shaders`,
-      words: ["AI", "permission", "content", "install"],
+      hint: msg`Change their content. Starting a game always asks first`,
+      words: ["AI", "permission", "content", "install", "start", "play"],
     },
     aiClientLogs: {
       name: msg`Logs and diagnostics`,

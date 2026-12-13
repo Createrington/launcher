@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::{
     asked::{content_loader, Answer, Asked, Call, Nothing, Question, Run, Said, Site},
-    permission::{Asking, Needs, Player, Verdict},
+    permission::{Asking, Needs, Player, Verdict, Window},
     told,
     tools::{Tool, TOOLS},
 };
@@ -45,7 +45,7 @@ fn unread(error: std::io::Error) -> Unanswered {
     Unanswered(format!("The launcher could not read the file: {error}."))
 }
 
-/// What of the running launcher the tools reach. `app` is the main app as the signed-in player, `player` is where a question to the player goes.
+/// What of the running launcher the tools reach. `app` is the main app as the signed-in player, `player` is where a question to the player goes, `window` does what a tool leaves to the window.
 pub struct Launcher<'a, A, P> {
     pub settings: &'a Settings,
     pub instances: &'a Instances,
@@ -57,6 +57,7 @@ pub struct Launcher<'a, A, P> {
     pub curseforge_key: &'a Arc<CurseforgeKey>,
     pub searches: &'a Searches,
     pub player: &'a P,
+    pub window: &'a dyn Window,
 }
 
 impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
@@ -89,20 +90,25 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
                 log::info!("the player keeps {name} off, refused");
                 Some(area.turned_off())
             }
-            Permission::Ask => match self.player.asked(asking).await {
-                Verdict::Allowed => {
-                    log::info!("the player allowed an AI client to call {name}");
-                    None
-                }
-                Verdict::Declined => {
-                    log::info!("the player did not allow an AI client to call {name}");
-                    Some(DECLINED)
-                }
-                Verdict::Unanswered => {
-                    log::info!("the player did not answer whether an AI client may call {name}");
-                    Some(UNANSWERED)
-                }
-            },
+            Permission::Ask => self.declined(name, asking).await,
+        }
+    }
+
+    /// `None` once the player, asked in the window, allows the call.
+    pub(crate) async fn declined(&self, name: &str, asking: Asking) -> Option<&'static str> {
+        match self.player.asked(asking).await {
+            Verdict::Allowed => {
+                log::info!("the player allowed an AI client to call {name}");
+                None
+            }
+            Verdict::Declined => {
+                log::info!("the player did not allow an AI client to call {name}");
+                Some(DECLINED)
+            }
+            Verdict::Unanswered => {
+                log::info!("the player did not answer whether an AI client may call {name}");
+                Some(UNANSWERED)
+            }
         }
     }
 
@@ -134,8 +140,8 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
         let refusal = match tool.needs {
             Needs::Nothing => None,
             Needs::Permission(area) => self.refusal_of(&name, Asking::about(area), &rules).await,
-            // Its own question comes with the plan, once there is one. A tool the player keeps off is refused before anything is worked out.
-            Needs::PlanAllowed(area) => match area.permission(&rules) {
+            // Its own question comes once it knows what to name in it. A tool the player keeps off is refused before anything is worked out.
+            Needs::PlanAllowed(area) | Needs::AlwaysAsked(area) => match area.permission(&rules) {
                 Permission::Off => {
                     log::info!("the player keeps {name} off, refused");
                     Some(area.turned_off())
@@ -158,6 +164,8 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
     async fn answered(&self, asked: Asked, rules: &AiClientRules) -> Result<Value, Unanswered> {
         match asked {
             Asked::ContentChange(change) => Box::pin(self.content_changed(change, rules)).await,
+            Asked::GameStart(of) => Box::pin(self.game_started(of)).await,
+            Asked::GameStatus(of) => self.game_status(of).await,
             Asked::InstancesList(Nothing {}) => Ok(self.instances().await?),
             Asked::InstanceContents(of) => {
                 let installer = self.installer(&of.instance).await?;
@@ -292,11 +300,16 @@ impl<'a, A: PackSource + AppContent, P: Player> Launcher<'a, A, P> {
                 }
                 let reports = crash_reports(&instance).await.map_err(unread)?;
                 let logs = game_logs_folder(&instance);
+                // How a start went is known of the last run alone.
+                let start = match run {
+                    Run::Last => self.game.last_start(&instance.id),
+                    Run::Previous => None,
+                };
+                let told = told::joined(told, self.status(&instance.id, start.as_ref()));
                 Ok(told::joined(
                     told,
                     json!({
                         "run": run.name(),
-                        "running": self.game.is_running(&instance.id),
                         "game_logs_folder": logs.to_string_lossy(),
                         "crash_reports": told::crash_reports(&reports, now),
                     }),

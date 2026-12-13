@@ -5,8 +5,8 @@ import type { ChangeShown, ClientAsk } from "@/lib/ai-clients";
 import { renderWith } from "@/test/render";
 import { AiClientAsk } from "./ai-client-ask";
 
-const FIRST: ClientAsk = { id: 4, area: "logs", change: null };
-const SECOND: ClientAsk = { id: 5, area: "logs", change: null };
+const FIRST: ClientAsk = { id: 4, area: "logs", change: null, starts: null };
+const SECOND: ClientAsk = { ...FIRST, id: 5 };
 const TITLE = "Let an AI client read your logs?";
 
 const PROJECT = { author: "someone", iconUrl: null };
@@ -51,7 +51,18 @@ const CHANGE: ChangeShown = {
   switchedOff: [{ ...PROJECT, name: "Minimap", fileName: "minimap.jar" }],
   switchedOn: [],
 };
-const CHANGING: ClientAsk = { id: 9, area: "instances", change: CHANGE };
+const CHANGING: ClientAsk = {
+  id: 9,
+  area: "instances",
+  change: CHANGE,
+  starts: null,
+};
+const STARTING: ClientAsk = {
+  id: 12,
+  area: "instances",
+  change: null,
+  starts: "Create Test",
+};
 
 async function tell(waiting: ClientAsk[]) {
   await act(() => emit("ai-client-asks", waiting));
@@ -146,6 +157,26 @@ describe("AiClientAsk", () => {
 
     expect(backend.argsOf("ai_client_ask_answer")).toEqual([
       { id: 9, allowed: true },
+    ]);
+  });
+
+  test("a start of the game names its instance, and Allow answers it", async () => {
+    const { user, backend } = renderWith(<AiClientAsk />, {
+      ai_client_asks: [STARTING],
+      ai_client_ask_answer: null,
+    });
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Let an AI client start the game?",
+    });
+    expect(
+      within(dialog).getByText("It asks to start Create Test."),
+    ).toBeTruthy();
+
+    await user.click(within(dialog).getByRole("button", { name: "Allow" }));
+
+    expect(backend.argsOf("ai_client_ask_answer")).toEqual([
+      { id: 12, allowed: true },
     ]);
   });
 

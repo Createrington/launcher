@@ -34,7 +34,7 @@ pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange
 pub use crash::CrashCause;
 pub use crash_reports::{crash_report_lines, crash_reports, CrashReport};
 pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
-pub use game::{Around, FoundRun, Game, GameEnd, GameExit, Player, Run};
+pub use game::{Around, FoundRun, Game, GameEnd, GameExit, LastStart, Player, Run, StartState};
 pub use game_window::{
     AfterGame, AfterWork, DuringGame, GameWindowSettings, OnClose, RunOver, WhilePlaying,
     WindowSize, WindowSizeRefused,

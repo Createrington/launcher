@@ -12,4 +12,8 @@ export type ClientAsk = {
    * What the call would change, for a call that changes something.
    */
   change: ChangeShown | null;
+  /**
+   * The name of the instance whose game the call would start, for a call that starts one.
+   */
+  starts: string | null;
 };

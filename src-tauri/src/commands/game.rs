@@ -140,17 +140,39 @@ pub(crate) async fn game_start(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<GameExit, GameFailure> {
+    let last = || game.last_start(&instance).map(|start| start.number);
+    let before = last();
+    let playing = played(&instance, server, world, quiet, &app, &instances, &game);
+    let exit = Box::pin(playing).await;
+    if let Err(failure) = &exit {
+        let refused_before_the_game = last() == before;
+        if refused_before_the_game {
+            game.note_not_started(&instance, &failure.message);
+        }
+    }
+    exit
+}
+
+async fn played(
+    instance: &InstanceId,
+    server: Option<String>,
+    world: Option<String>,
+    quiet: Option<bool>,
+    app: &AppHandle,
+    instances: &Instances,
+    game: &Game,
+) -> Result<GameExit, GameFailure> {
     let auth = app.state::<Auth>();
     let installers = app.state::<Installers>();
     let saves = app.state::<Saves>();
     let settings = app.state::<Arc<Settings>>();
-    let instance = usable_instance(&instance, &instances).await?;
+    let instance = usable_instance(instance, instances).await?;
     let target = Target::checked(&instance, server, world, &saves)
         .await
         .map_err(GameError::from)?;
     let allowed = || {
         installers.game_allowed(&instance)?;
-        if update::is_replacing(&app) {
+        if update::is_replacing(app) {
             return Err(GameError::LauncherUpdating);
         }
         match saves.is_changing(&instance.id) {
@@ -168,7 +190,7 @@ pub(crate) async fn game_start(
     let shown = Mutex::new(None);
     let joined = target.as_ref().and_then(Target::server);
     let on_window = || {
-        let away = window::put_away(&app, during.while_playing);
+        let away = window::put_away(app, during.while_playing);
         put_away.store(away, Ordering::Relaxed);
         let modpack = shown_modpack(&instance);
         let playing = presence.play(Activity::playing(&modpack, joined));
@@ -176,7 +198,7 @@ pub(crate) async fn game_start(
     };
     let around = Around {
         before: || saves.worlds_before(&instance),
-        after: |before, ended_badly| back_up_played(&app, &instance, before, ended_badly),
+        after: |before, ended_badly| back_up_played(app, &instance, before, ended_badly),
     };
     let exit = game
         .play_when(
@@ -190,7 +212,7 @@ pub(crate) async fn game_start(
         )
         .await;
     drop(shown);
-    let was_in_front = notify::is_in_front(&app);
+    let was_in_front = notify::is_in_front(app);
     let over = Over {
         put_away: match put_away.load(Ordering::Relaxed) {
             true => during.while_playing,
@@ -199,9 +221,9 @@ pub(crate) async fn game_start(
         ended_well: matches!(&exit, Ok(exit) if !exit.has_crashed()),
         quiet: quiet.unwrap_or(false),
     };
-    settle_window(&app, over).await;
+    settle_window(app, over).await;
     if matches!(&exit, Ok(exit) if exit.has_crashed()) {
-        notify::crashed(&app, &instance.name, was_in_front).await;
+        notify::crashed(app, &instance.name, was_in_front).await;
     }
     Ok(exit?)
 }

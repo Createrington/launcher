@@ -11,8 +11,6 @@ use crate::{
 };
 
 const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
-// What a change downloads comes on top of the time its plan and the player's answer take.
-const CHANGED_WITHIN: Duration = Duration::from_secs(600);
 const TOOLS_TOLD_WITHIN: Duration = Duration::from_secs(5);
 const ASKER_LOOKED_FOR_EVERY: Duration = Duration::from_secs(1);
 const NOT_OPEN: &str =
@@ -66,13 +64,18 @@ impl Reached for Relay {
     }
 }
 
-// A tool that needs a permission may wait for the player's answer in the window on top of its own time.
+// A tool that needs the player may wait for their answer in the window, and one that waits for a download or a game for that, on top of its own time.
 fn answered_within(call: &Call) -> Duration {
-    match Tool::named(&call.name).map(|tool| tool.needs) {
-        Some(Needs::Permission(_)) => ANSWERED_WITHIN + PLAYER_ANSWERS_WITHIN,
-        Some(Needs::PlanAllowed(_)) => ANSWERED_WITHIN + PLAYER_ANSWERS_WITHIN + CHANGED_WITHIN,
-        Some(Needs::Nothing) | None => ANSWERED_WITHIN,
-    }
+    let Some(tool) = Tool::named(&call.name) else {
+        return ANSWERED_WITHIN;
+    };
+    let asking = match tool.needs {
+        Needs::Nothing => Duration::ZERO,
+        Needs::Permission(_) | Needs::PlanAllowed(_) | Needs::AlwaysAsked(_) => {
+            PLAYER_ANSWERS_WITHIN
+        }
+    };
+    ANSWERED_WITHIN + asking + tool.waits
 }
 
 /// What a launcher says to a question that comes before it has set up what answers it, in the text `Launcher::answer` hands back. It cannot tell yet which tools are withheld, which is not the same as none.

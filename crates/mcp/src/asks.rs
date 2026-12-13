@@ -26,6 +26,8 @@ pub struct ClientAsk {
     pub area: ToolArea,
     /// What the call would change, for a call that changes something.
     pub change: Option<ChangeShown>,
+    /// The name of the instance whose game the call would start, for a call that starts one.
+    pub starts: Option<String>,
 }
 
 struct Waiting {
@@ -110,6 +112,7 @@ impl Player for Asks {
             id: self.next.fetch_add(1, Ordering::Relaxed),
             area: asking.area,
             change: asking.change,
+            starts: asking.starts,
         };
         // Dropped with this future: a question whose asker left, or that waited its time out, leaves the window.
         let _taken_back = TakenBack {

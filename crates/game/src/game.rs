@@ -23,9 +23,11 @@ mod gates;
 mod launch;
 mod log_files;
 mod run;
+mod starts;
 
 pub use found::FoundRun;
 pub use log_files::Run;
+pub use starts::{LastStart, StartState};
 
 const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
 
@@ -112,6 +114,7 @@ pub struct Game {
     notes: RunNotes,
     playing: Mutex<Option<Running>>,
     running: watch::Sender<Option<InstanceId>>,
+    starts: starts::Starts,
     has_window: fn(&[u32]) -> bool,
     playtime_save: Duration,
 }
@@ -140,6 +143,7 @@ impl Game {
             notes: RunNotes::default(),
             playing: Mutex::new(None),
             running: watch::Sender::new(None),
+            starts: starts::Starts::default(),
             has_window: window::has_window,
             playtime_save: PLAYTIME_SAVE,
         }
@@ -197,6 +201,12 @@ impl Game {
     #[cfg(feature = "testing")]
     pub fn counted_as_running(&self, id: &InstanceId) -> impl Sized + '_ {
         self.claim(id).map(|(playing, _)| playing)
+    }
+
+    /// Keeps a start of this instance's game as one that came to `state`: for a test of what follows a start.
+    #[cfg(feature = "testing")]
+    pub fn count_start(&self, id: &InstanceId, state: StartState) {
+        self.starts.begin(id, state);
     }
 
     fn claim(&self, id: &InstanceId) -> Option<(Playing<'_>, Arc<Notify>)> {

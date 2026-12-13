@@ -12,7 +12,10 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 
-use crate::window;
+use crate::{
+    events::{self, EventName},
+    window,
+};
 
 pub(crate) struct PendingLaunch(Mutex<Option<LaunchRequest>>);
 
@@ -35,6 +38,14 @@ impl PendingLaunch {
         if pending.as_ref() == Some(request) {
             *pending = None;
         }
+    }
+}
+
+/// Hands the window a request to start an instance, which it starts as its Play button does. Without a window that hears it, the window is brought up and takes the request then.
+pub(crate) fn launch_through_window(app: &AppHandle, request: LaunchRequest) {
+    app.state::<PendingLaunch>().put(request);
+    if !events::tell(app, EventName::LaunchRequest, ()) {
+        window::show_main(app);
     }
 }
 

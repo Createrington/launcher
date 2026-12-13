@@ -588,10 +588,6 @@ msgstr "Add more"
 msgid "Add skin"
 msgstr "Add skin"
 
-#: src/lib/settings-search.ts
-msgid "Add, update and switch mods, resource packs and shaders"
-msgstr "Add, update and switch mods, resource packs and shaders"
-
 #: src/pages/modpack/options/options-page.tsx
 msgid "Add, update, disable and delete content"
 msgstr "Add, update, disable and delete content"
@@ -971,6 +967,10 @@ msgstr "Categories"
 #: src/components/ai-client-change.tsx
 msgid "Change the content of {instance}?"
 msgstr "Change the content of {instance}?"
+
+#: src/lib/settings-search.ts
+msgid "Change their content. Starting a game always asks first"
+msgstr "Change their content. Starting a game always asks first"
 
 #. Heading of the changes a release made
 #: src/screens/components/release-notes-dialog.tsx
@@ -2467,6 +2467,10 @@ msgstr "Issues"
 msgid "It asks to change what an instance holds."
 msgstr "It asks to change what an instance holds."
 
+#: src/components/ai-client-ask.tsx
+msgid "It asks to start {instance}."
+msgstr "It asks to start {instance}."
+
 #: src/lib/jvm.ts
 msgid "Java {version} by {vendor}"
 msgstr "Java {version} by {vendor}"
@@ -2687,6 +2691,10 @@ msgstr "Let an AI client change your instances?"
 #: src/components/ai-client-ask.tsx
 msgid "Let an AI client read your logs?"
 msgstr "Let an AI client read your logs?"
+
+#: src/components/ai-client-ask.tsx
+msgid "Let an AI client start the game?"
+msgstr "Let an AI client start the game?"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "LGPL 3.0 or later"

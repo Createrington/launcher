@@ -1,4 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use launcher_api::{AppContent, ContentFile, PackSource, Project, ProjectSource};
 use launcher_game::AiClientRules;
@@ -14,6 +17,8 @@ use crate::{
 
 /// How many changes one call may name.
 pub(crate) const MOST_CHANGES: usize = 50;
+/// What a change downloads comes on top of the time its plan and the player's answer take.
+pub(crate) const CHANGED_WITHIN: Duration = Duration::from_secs(600);
 const TOOL: &str = "content_change";
 const NO_CHANGE: &str = "The call names no change.";
 
@@ -332,8 +337,8 @@ impl<A: PackSource + AppContent, P: Player> Launcher<'_, A, P> {
             return Ok(joined(json!({ "changed": false }), planned.left_out()));
         }
         let asking = Asking {
-            area: ToolArea::Instances,
             change: Some(planned.shown.clone()),
+            ..Asking::about(ToolArea::Instances)
         };
         if let Some(refusal) = self.refusal_of(TOOL, asking, rules).await {
             return Err(Unanswered(refusal.to_owned()));

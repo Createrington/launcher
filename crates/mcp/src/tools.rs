@@ -1,8 +1,12 @@
+use std::time::Duration;
+
 use serde_json::{json, Map, Value};
 
 use crate::{
     asked::{Kind, Run, Site, LOADER_NAMES, SORT_NAMES},
+    change::CHANGED_WITHIN,
     permission::{Needs, ToolArea},
+    start::{MOST_WAITED, STARTS_WITHIN},
 };
 
 /// A tool as an AI client is told about it.
@@ -13,6 +17,8 @@ pub(crate) struct Tool {
     pub(crate) arguments: &'static [Argument],
     pub(crate) changes_nothing: bool,
     pub(crate) needs: Needs,
+    /// How long a call may wait for something besides the player: a download, a game.
+    pub(crate) waits: Duration,
 }
 
 /// One argument of a tool. What it is called and what it holds is what the tool's variant of `Asked` reads.
@@ -163,8 +169,14 @@ const SWITCH_ON: Argument = Argument {
     holds: Holds::Texts,
     needed: false,
 };
+const WAIT: Argument = Argument {
+    name: "wait_seconds",
+    description: "Waits up to this many seconds, 300 at most, for a game that runs to end before answering. Leave it out to answer at once.",
+    holds: Holds::Count,
+    needed: false,
+};
 
-pub(crate) const TOOLS: [Tool; 15] = [
+pub(crate) const TOOLS: [Tool; 17] = [
     Tool {
         name: "instances_list",
         title: "List instances",
@@ -172,6 +184,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "instance_contents",
@@ -180,6 +193,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[INSTANCE, ONLY_KIND],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "content_search",
@@ -188,6 +202,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[INSTANCE, SITE, KIND, TEXT, PAGE, SORT],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "content_details",
@@ -196,6 +211,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[INSTANCE, SITE, PROJECT],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "content_versions",
@@ -204,6 +220,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[INSTANCE, SITE, PROJECT, PAGE],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "content_updates",
@@ -212,6 +229,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[INSTANCE],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "modpack_search",
@@ -220,6 +238,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[SITE, TEXT, PAGE, SORT, LOADER, MINECRAFT_VERSION],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "modpack_details",
@@ -228,6 +247,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[SITE, PROJECT],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "modpack_versions",
@@ -236,6 +256,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[SITE, PROJECT, PAGE],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "minecraft_versions",
@@ -244,6 +265,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "loader_versions",
@@ -252,6 +274,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[needed(LOADER), needed(MINECRAFT_VERSION)],
         changes_nothing: true,
         needs: Needs::Nothing,
+        waits: Duration::ZERO,
     },
     Tool {
         name: "diagnostics",
@@ -260,14 +283,16 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[],
         changes_nothing: true,
         needs: Needs::Permission(ToolArea::Logs),
+        waits: Duration::ZERO,
     },
     Tool {
         name: "game_log",
         title: "Read the game log of an instance",
-        description: "Where the launcher keeps what the game of an instance printed in its last run, or in the run before it: for finding out why a game crashed, why a mod did not load or what went wrong in the game. Answers the path of that file, its size and how long ago it was last written, whether the game still runs, the folder of the game's own logs (latest.log, debug.log) and the crash reports the game left in the instance, newest first. If you can read files on this computer, read the file yourself. If you cannot, ask for lines: with lines, from_line or containing the answer also holds lines of the file, 40,000 letters at most, with how many lines the file has and which of them the answer holds; in those lines access tokens and the name of the computer's user are masked. The player may be asked in the launcher's window before it is handed over, which can take a while.",
+        description: "Where the launcher keeps what the game of an instance printed in its last run, or in the run before it: for finding out why a game crashed, why a mod did not load or what went wrong in the game. Answers the path of that file, its size and how long ago it was last written, whether the game still runs and how the last start went (as game_status tells it), the folder of the game's own logs (latest.log, debug.log) and the crash reports the game left in the instance, newest first. If you can read files on this computer, read the file yourself. If you cannot, ask for lines: with lines, from_line or containing the answer also holds lines of the file, 40,000 letters at most, with how many lines the file has and which of them the answer holds; in those lines access tokens and the name of the computer's user are masked. The player may be asked in the launcher's window before it is handed over, which can take a while.",
         arguments: &[INSTANCE, RUN, LINES, FROM_LINE, CONTAINING],
         changes_nothing: true,
         needs: Needs::Permission(ToolArea::Logs),
+        waits: Duration::ZERO,
     },
     Tool {
         name: "crash_report",
@@ -276,6 +301,7 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[INSTANCE, REPORT, LINES, FROM_LINE, CONTAINING],
         changes_nothing: true,
         needs: Needs::Permission(ToolArea::Logs),
+        waits: Duration::ZERO,
     },
     Tool {
         name: "content_change",
@@ -284,6 +310,25 @@ pub(crate) const TOOLS: [Tool; 15] = [
         arguments: &[INSTANCE, ADD, UPDATE, SWITCH_OFF, SWITCH_ON],
         changes_nothing: false,
         needs: Needs::PlanAllowed(ToolArea::Instances),
+        waits: CHANGED_WITHIN,
+    },
+    Tool {
+        name: "game_start",
+        title: "Start the game of an instance",
+        description: "Starts the game of an instance on the player's screen, as their click on Play does: the launcher checks the instance first, brings what it lacks and then starts Minecraft. The player is asked in the launcher's window before every start, whatever they allowed, which can take minutes: say why you want to start the game before you call. One game runs at a time. Answers once the game's process runs, or with why it was not started, in the shape game_status answers in. A modded game then loads for a minute or more, and a mod that breaks it ends it during that time: follow it with game_status, and read what it printed with game_log. The game stays open until the player closes it: nothing here stops it, and the content of the instance cannot be changed while it runs.",
+        arguments: &[INSTANCE],
+        changes_nothing: false,
+        needs: Needs::AlwaysAsked(ToolArea::Instances),
+        waits: STARTS_WITHIN,
+    },
+    Tool {
+        name: "game_status",
+        title: "Follow the game of an instance",
+        description: "Whether the game of an instance runs, and how its last start since the launcher was opened went: starting, running, closed by the player, stopped through the launcher, crashed (with the exit code and the cause, when the launcher knows it) or not started (with why). With wait_seconds the answer comes when the game no longer runs or when the time is up, whichever is first: after game_start, wait a minute or two to learn whether the game crashes while it loads. A game that still runs after that has most likely loaded. What the game printed is behind game_log, a crash report behind crash_report.",
+        arguments: &[INSTANCE, WAIT],
+        changes_nothing: true,
+        needs: Needs::Nothing,
+        waits: Duration::from_secs(MOST_WAITED),
     },
 ];
 
@@ -482,6 +527,7 @@ mod tests {
 
         let changes = format!("{} changes a call at most", crate::change::MOST_CHANGES);
         assert!(described("content_change").contains(&changes));
+        assert!(WAIT.description.contains(&format!("{MOST_WAITED} at most")));
 
         let paged = [
             "content_search",

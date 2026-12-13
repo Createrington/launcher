@@ -12,14 +12,10 @@ use launcher_core::{
     launch::LaunchRequest,
     time::seconds_now,
 };
-use tauri::{plugin::TauriPlugin, AppHandle, Manager, Wry};
+use tauri::{plugin::TauriPlugin, AppHandle, Wry};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
-use crate::{
-    commands::shortcuts::PendingLaunch,
-    events::{self, EventName},
-    mcp, window,
-};
+use crate::{commands::shortcuts::launch_through_window, mcp, window};
 
 const LOG_FILE_NAME: &str = "launcher";
 const LOG_FILE_MAX_BYTES: u128 = 5_000_000;
@@ -77,10 +73,7 @@ fn launch_again(app: &AppHandle, args: Vec<String>) {
                 "launcher started again by a shortcut to {}",
                 request.instance
             );
-            app.state::<PendingLaunch>().put(request);
-            if !events::tell(app, EventName::LaunchRequest, ()) {
-                window::show_main(app);
-            }
+            launch_through_window(app, request);
         }
         None => {
             log::info!("launcher started again, showing the open window");

@@ -1,12 +1,14 @@
-use std::future::Future;
+use std::{future::Future, sync::Arc};
 
-use launcher_core::files::blocking_or_none;
+use launcher_core::{files::blocking_or_none, time::seconds_now};
 use launcher_install::{Instance, LaunchProfile};
 use launcher_saves::WorldsBefore;
+use tokio::sync::Notify;
 
 use super::{
     follow::{past_stops, Started},
     launch::Launch,
+    starts::StartState,
     Around, Game, GameEnd, GameExit, Player,
 };
 use crate::{
@@ -63,6 +65,43 @@ impl Game {
         After: Future<Output = Option<BackupsMade>>,
     {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
+        self.starts.begin(&instance.id, StartState::Starting);
+        let played = self.played(
+            instance, profile, player, target, allowed, on_window, around, stop,
+        );
+        let exit = played.await;
+        let reached = match &exit {
+            Ok(exit) => StartState::Ended {
+                at: seconds_now(),
+                end: exit.end.clone(),
+            },
+            Err(error) => StartState::NotStarted {
+                why: error.to_string(),
+            },
+        };
+        self.starts.reach(&instance.id, reached);
+        exit
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the steps of `play_when`, as it was handed them"
+    )]
+    async fn played<Before, After>(
+        &self,
+        instance: &Instance,
+        profile: &LaunchProfile,
+        player: Player,
+        target: Option<&Target>,
+        allowed: impl FnOnce() -> Result<(), GameError>,
+        on_window: impl FnOnce(),
+        around: Around<impl FnOnce() -> Before, impl FnOnce(WorldsBefore, bool) -> After>,
+        stop: Arc<Notify>,
+    ) -> Result<GameExit, GameError>
+    where
+        Before: Future<Output = WorldsBefore>,
+        After: Future<Output = Option<BackupsMade>>,
+    {
         allowed()?;
         let launch = Launch::prepare(self, instance, profile, stop.clone()).await?;
         if launch.run_hook(Hook::PreLaunch).await? == Ran::Stopped {
@@ -70,6 +109,7 @@ impl Game {
         }
         let worlds = (around.before)().await;
         let started = launch.spawn(player, target).await?;
+        self.starts.reach(&instance.id, StartState::Running);
         self.note_run(instance, &started, &worlds).await;
         let ended = launch.follow(started, on_window).await;
         let backups = match &ended {

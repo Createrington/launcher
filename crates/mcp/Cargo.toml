@@ -25,4 +25,4 @@ ts-rs = { workspace = true, optional = true }
 [dev-dependencies]
 launcher-game = { path = "../game", features = ["testing"] }
 launcher-testing = { path = "../testing" }
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }

@@ -25,12 +25,27 @@ const ASKED: Record<
   },
 };
 
+function textsOf(ask: ClientAsk): { title: string; description: string } {
+  const instance = ask.starts;
+  if (instance !== null) {
+    return {
+      title: t`Let an AI client start the game?`,
+      description: t`It asks to start ${instance}.`,
+    };
+  }
+  const asked = ASKED[ask.area];
+  return {
+    title: i18n._(asked.title),
+    description: i18n._(asked.description),
+  };
+}
+
 export function AiClientAsk() {
   const [waiting, setWaiting] = useState<ClientAsk[]>([]);
   useEffect(() => onAiClientAsks(setWaiting), []);
   const ask = waiting.length > 0 ? waiting[0] : null;
   const change = ask?.change ?? null;
-  const asked = ask && !change ? ASKED[ask.area] : null;
+  const asked = ask && !change ? textsOf(ask) : null;
 
   const answered = useRef<number | null>(null);
 
@@ -51,8 +66,8 @@ export function AiClientAsk() {
 
       <ConfirmDialog
         open={asked !== null}
-        title={asked ? i18n._(asked.title) : ""}
-        description={asked ? i18n._(asked.description) : ""}
+        title={asked?.title ?? ""}
+        description={asked?.description ?? ""}
         confirmLabel={t({
           message: "Allow",
           comment: "Button: lets an AI client do what it asked for, this once",

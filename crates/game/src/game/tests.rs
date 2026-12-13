@@ -1742,3 +1742,77 @@ async fn the_output_of_the_last_run_and_of_the_one_before_is_read_by_lines() {
         .unwrap();
     assert_eq!(before.text, "the run before");
 }
+
+#[tokio::test]
+async fn the_last_start_of_an_instance_is_kept_with_how_far_it_came_and_how_it_ended() {
+    let (game, instance, mut profile, dir) = game("starts-kept").await;
+    let other = other_instance_in(&dir).await;
+    let game = std::sync::Arc::new(game);
+    assert_eq!(game.last_start(&instance.id), None);
+    let before = seconds_now();
+
+    let run = tokio::spawn({
+        let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
+        async move {
+            game.play(&instance, &profile, player("sleeper"), None, || {})
+                .await
+        }
+    });
+    let runs = async {
+        let state = || game.last_start(&instance.id).map(|start| start.state);
+        while state() != Some(StartState::Running) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), runs)
+        .await
+        .unwrap();
+    let running = game.last_start(&instance.id).unwrap();
+    assert!(running.at >= before && running.at <= seconds_now());
+    assert!(running.state.is_on());
+
+    game.note_not_started(&instance.id, "asked for twice");
+    assert_eq!(game.last_start(&instance.id), Some(running.clone()));
+    assert!(game.stop(&instance.id));
+    run.await.unwrap().unwrap();
+    let stopped = game.last_start(&instance.id).unwrap();
+    assert_eq!(stopped.number, running.number);
+    assert!(matches!(
+        stopped.state,
+        StartState::Ended {
+            end: GameEnd::Stopped,
+            at
+        } if at >= running.at
+    ));
+    assert_eq!(game.last_start(&other.id), None);
+
+    game.play(&instance, &profile, player("crasher"), None, || {})
+        .await
+        .unwrap();
+    let crashed = game.last_start(&instance.id).unwrap();
+    assert!(crashed.number > stopped.number);
+    assert!(matches!(
+        crashed.state,
+        StartState::Ended {
+            end: GameEnd::Crashed { code: Some(3), .. },
+            ..
+        }
+    ));
+
+    profile.java = dir.join("no-such-java");
+    let failed = game
+        .play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap_err();
+    let unstarted = game.last_start(&instance.id).unwrap();
+    assert!(unstarted.number > crashed.number);
+    let why = failed.to_string();
+    assert_eq!(unstarted.state, StartState::NotStarted { why });
+
+    game.note_not_started(&other.id, "No player is signed in.");
+    let refused = game.last_start(&other.id).unwrap();
+    assert!(refused.number > unstarted.number);
+    let why = "No player is signed in.".to_owned();
+    assert_eq!(refused.state, StartState::NotStarted { why });
+    assert_eq!(game.last_start(&instance.id), Some(unstarted));
+}

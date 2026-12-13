@@ -6,10 +6,11 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         Mutex,
     },
+    time::Duration,
 };
 
 use super::*;
-use crate::{change::ChangeShown, permission::ToolArea};
+use crate::{change::ChangeShown, permission::ToolArea, start::MOST_WAITED};
 use launcher_api::{
     ApiError, AppSession, Build, ContentCategory, ContentFile, ContentFileBatch, ContentFiles,
     ContentFingerprints, ContentKind, ContentProjectDetails, ContentProjects, ContentQuery,
@@ -17,7 +18,7 @@ use launcher_api::{
 };
 use launcher_content::{KeyStore, KeyStoreError};
 use launcher_core::config::Channel;
-use launcher_game::{LauncherChange, PreferencesChange};
+use launcher_game::{GameEnd, LauncherChange, PreferencesChange, StartState};
 use launcher_install::{AppHost, PackSites};
 use launcher_testing::Scratch;
 
@@ -112,18 +113,37 @@ struct Says {
     verdict: Verdict,
     asked: AtomicUsize,
     shown: Mutex<Option<ChangeShown>>,
+    starts: Mutex<Option<String>>,
 }
 
 impl Player for Says {
     async fn asked(&self, asking: Asking) -> Verdict {
         self.asked.fetch_add(1, Ordering::Relaxed);
         *self.shown.lock().unwrap() = asking.change;
+        *self.starts.lock().unwrap() = asking.starts;
         self.verdict
+    }
+}
+
+/// A window that starts no game: what a start it is handed comes to is what the test set with `then`.
+#[derive(Default)]
+struct Plays {
+    played: Mutex<Vec<InstanceId>>,
+    then: Mutex<Option<StartState>>,
+}
+
+impl Window for Parts {
+    fn play(&self, instance: &InstanceId) {
+        self.window.played.lock().unwrap().push(instance.clone());
+        if let Some(state) = self.window.then.lock().unwrap().take() {
+            self.game.count_start(instance, state);
+        }
     }
 }
 
 struct Parts {
     player: Says,
+    window: Plays,
     settings: Arc<Settings>,
     instances: Instances,
     installers: Installers,
@@ -157,7 +177,9 @@ impl Parts {
                 verdict: Verdict::Declined,
                 asked: AtomicUsize::new(0),
                 shown: Mutex::new(None),
+                starts: Mutex::new(None),
             },
+            window: Plays::default(),
             installers: Installers::new(root, instances.clone(), app, sites).unwrap(),
             game: Game::new(Arc::clone(&settings), root.join("logs")),
             mask: Mask::of_this_user(),
@@ -181,6 +203,7 @@ impl Parts {
             curseforge_key: &self.curseforge_key,
             searches: &self.searches,
             player: &self.player,
+            window: self,
         }
     }
 
@@ -381,7 +404,7 @@ async fn the_player_is_not_asked_about_a_call_that_is_refused_anyway() {
         .failed(r#"{"name":"diagnostics","arguments":{"lines":7}}"#)
         .await;
     assert!(wrong.starts_with("The arguments of diagnostics are not right:"));
-    for tool in ["game_log", "crash_report", "content_change"] {
+    for tool in ["game_log", "crash_report", "content_change", "game_start"] {
         let gone = json!({ "name": tool, "arguments": { "instance": "gone" } });
         let why = parts.failed(&gone.to_string()).await;
         assert_eq!(why, InstallError::UnknownInstance.to_string(), "{tool}");
@@ -732,4 +755,194 @@ fn a_change_is_answered_within_a_megabyte_of_stack() {
         .join()
         .unwrap();
     assert!(matches!(answered, Answer::Done(_)));
+}
+
+struct Started {
+    parts: Parts,
+    instance: launcher_install::Instance,
+    root: Scratch,
+}
+
+impl Started {
+    /// A launcher with AI clients on, a player who allows what they are asked, and one instance.
+    async fn allowed(name: &str) -> Self {
+        let root = Scratch::new(name);
+        let mut parts = Parts::in_folder(&root);
+        parts.turn_on().await;
+        parts.player.verdict = Verdict::Allowed;
+        let instance = parts.instances.list().await.unwrap().remove(0);
+        Self {
+            parts,
+            instance,
+            root,
+        }
+    }
+
+    fn call(&self, tool: &str, more: Value) -> String {
+        let mut arguments = more;
+        arguments["instance"] = json!(self.instance.id);
+        json!({ "name": tool, "arguments": arguments }).to_string()
+    }
+
+    fn start(&self) -> String {
+        self.call("game_start", json!({}))
+    }
+
+    fn then(&self, state: StartState) {
+        *self.parts.window.then.lock().unwrap() = Some(state);
+    }
+
+    fn times_played(&self) -> usize {
+        self.parts.window.played.lock().unwrap().len()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_game_is_started_only_once_the_player_allowed_that_start_whatever_the_area_allows() {
+    let mut started = Started::allowed("mcp-start-asked").await;
+
+    started.parts.let_instances(Permission::Off).await;
+    let off = started.parts.failed(&started.start()).await;
+    assert_eq!(off, ToolArea::Instances.turned_off());
+    let withheld = started.parts.said(r#""tools""#).await.withheld.unwrap();
+    assert!(withheld.contains(&"game_start".to_owned()));
+    assert!(!withheld.contains(&"game_status".to_owned()));
+    assert_eq!(started.parts.times_asked(), 0);
+
+    started.parts.let_instances(Permission::Allow).await;
+    started.parts.player.verdict = Verdict::Declined;
+    assert_eq!(started.parts.failed(&started.start()).await, DECLINED);
+    started.parts.player.verdict = Verdict::Unanswered;
+    assert_eq!(started.parts.failed(&started.start()).await, UNANSWERED);
+    assert_eq!(started.parts.times_asked(), 2);
+    assert_eq!(started.times_played(), 0);
+    let named = started.parts.player.starts.lock().unwrap().clone();
+    assert_eq!(named, Some(started.instance.name.clone()));
+
+    started.parts.player.verdict = Verdict::Allowed;
+    started.then(StartState::Running);
+    let Answer::Done(told) = started.parts.answered(&started.start()).await else {
+        panic!("the game is not started");
+    };
+    assert_eq!(started.parts.times_asked(), 3);
+    let played = started.parts.window.played.lock().unwrap().clone();
+    assert_eq!(played, [started.instance.id.clone()]);
+    assert_eq!(told["last_start"]["state"], "running");
+    assert!(told["last_start"].get("why").is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_answers_why_the_game_was_not_started_and_how_one_that_ended_at_once_did() {
+    let started = Started::allowed("mcp-start-failed").await;
+
+    started.then(StartState::NotStarted {
+        why: "Could not start the game.".to_owned(),
+    });
+    let unstarted = started.parts.failed(&started.start()).await;
+    assert_eq!(
+        unstarted,
+        "The game was not started: Could not start the game."
+    );
+
+    let unanswered = started.parts.failed(&started.start()).await;
+    assert!(
+        unanswered.contains("has not started the game"),
+        "{unanswered}"
+    );
+    assert_eq!(started.times_played(), 2);
+
+    started.then(StartState::Ended {
+        at: seconds_now(),
+        end: GameEnd::Crashed {
+            code: Some(1),
+            cause: None,
+        },
+    });
+    let Answer::Done(told) = started.parts.answered(&started.start()).await else {
+        panic!("a game that ended at once is no failure of the call");
+    };
+    assert_eq!(told["running"], false);
+    assert_eq!(told["last_start"]["state"], "crashed");
+    assert_eq!(told["last_start"]["exit_code"], 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_start_is_asked_for_while_a_game_runs() {
+    let started = Started::allowed("mcp-start-running").await;
+    let other: InstanceId = "another-instance".parse().unwrap();
+
+    let running = started.parts.game.counted_as_running(&started.instance.id);
+    let own = started.parts.failed(&started.start()).await;
+    assert!(own.contains("already runs"), "{own}");
+    drop(running);
+
+    let running = started.parts.game.counted_as_running(&other);
+    let another = started.parts.failed(&started.start()).await;
+    assert!(another.contains("another instance"), "{another}");
+    drop(running);
+
+    assert_eq!(started.parts.times_asked(), 0);
+    assert_eq!(started.times_played(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_status_of_a_game_waits_for_its_end_as_long_as_asked_and_no_longer() {
+    let started = Started::allowed("mcp-status").await;
+    let parts = &started.parts;
+    let id = &started.instance.id;
+    let status = started.call("game_status", json!({}));
+    let waiting = started.call("game_status", json!({ "wait_seconds": 100_000 }));
+
+    let Answer::Done(never) = parts.answered(&status).await else {
+        panic!("the status is not told");
+    };
+    assert_eq!(never, json!({ "running": false }));
+
+    let running = parts.game.counted_as_running(id);
+    parts.game.count_start(id, StartState::Running);
+    let asked = tokio::time::Instant::now();
+    let Answer::Done(at_once) = parts.answered(&status).await else {
+        panic!("the status is not told");
+    };
+    assert_eq!(at_once["running"], true);
+    assert_eq!(at_once["last_start"]["state"], "running");
+    assert!(asked.elapsed() < Duration::from_secs(1));
+
+    let Answer::Done(still) = parts.answered(&waiting).await else {
+        panic!("the status is not told");
+    };
+    assert_eq!(still["running"], true);
+    let waited = asked.elapsed().as_secs();
+    assert!((MOST_WAITED..MOST_WAITED + 2).contains(&waited), "{waited}");
+
+    let ending = async {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        drop(running);
+    };
+    let asked = tokio::time::Instant::now();
+    let (ended, ()) = tokio::join!(parts.answered(&waiting), ending);
+    let Answer::Done(ended) = ended else {
+        panic!("the status is not told");
+    };
+    assert_eq!(ended["running"], false);
+    assert!(asked.elapsed() < Duration::from_secs(22));
+
+    parts.let_logs(Permission::Allow).await;
+    let logs = started.root.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let name = started.instance.folder_name();
+    for run in ["log", "previous.log"] {
+        std::fs::write(logs.join(format!("game-{name}.{run}")), "started\n").unwrap();
+    }
+    let log = started.call("game_log", json!({}));
+    let Answer::Done(last) = parts.answered(&log).await else {
+        panic!("the log is not told");
+    };
+    assert_eq!(last["last_start"]["state"], "running");
+    let log = started.call("game_log", json!({ "run": "previous" }));
+    let Answer::Done(previous) = parts.answered(&log).await else {
+        panic!("the log is not told");
+    };
+    assert_eq!(previous["running"], false);
+    assert!(previous.get("last_start").is_none());
 }

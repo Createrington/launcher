@@ -2,13 +2,14 @@ use std::{io, path::PathBuf, sync::Arc};
 
 use launcher_auth::Auth;
 use launcher_content::{CurseforgeKey, Modrinth, Searches};
-use launcher_core::{config, instance::Question};
+use launcher_core::{config, instance::Question, launch::LaunchRequest};
 use launcher_game::{Game, Mask, Settings};
-use launcher_install::{Installers, Instances, Layout};
-use launcher_mcp::{Asks, Launcher, Relay, ARGUMENT};
+use launcher_install::{Installers, InstanceId, Instances, Layout};
+use launcher_mcp::{Asks, Launcher, Relay, Window, ARGUMENT};
 use tauri::{AppHandle, Manager};
 
 use crate::{
+    commands::shortcuts::launch_through_window,
     events::{self, EventName},
     window,
 };
@@ -48,6 +49,19 @@ pub(crate) fn asks(app: &AppHandle) -> Asks {
             window::show_main(&app);
         }
     })
+}
+
+struct MainWindow<'a>(&'a AppHandle);
+
+impl Window for MainWindow<'_> {
+    fn play(&self, instance: &InstanceId) {
+        let request = LaunchRequest {
+            instance: instance.to_string(),
+            server: None,
+            world: None,
+        };
+        launch_through_window(self.0, request);
+    }
 }
 
 /// Answers a question an AI client's process handed over, unless that process stops waiting for it first.
@@ -90,6 +104,7 @@ async fn answered(app: &AppHandle, question: &str) -> Option<String> {
         curseforge_key: curseforge_key.inner(),
         searches: searches.inner(),
         player: asks.inner(),
+        window: &MainWindow(app),
     };
     Some(launcher.answer(question).await)
 }
