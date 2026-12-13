@@ -7,7 +7,6 @@ import {
   type ClientAsk,
   type ToolArea,
 } from "@/lib/ai-clients";
-import { useLastShown } from "@/hooks/use-last-shown";
 import { showFailure } from "@/components/toasts/show";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
@@ -25,8 +24,7 @@ export function AiClientAsk() {
   const [waiting, setWaiting] = useState<ClientAsk[]>([]);
   useEffect(() => onAiClientAsks(setWaiting), []);
   const ask = waiting.length > 0 ? waiting[0] : null;
-  const shown = useLastShown(ask);
-  const asked = shown && ASKED[shown.area];
+  const asked = ask && ASKED[ask.area];
 
   const answered = useRef<number | null>(null);
 
