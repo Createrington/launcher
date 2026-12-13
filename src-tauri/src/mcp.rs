@@ -5,8 +5,13 @@ use launcher_content::{CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, instance::Question};
 use launcher_game::{Game, Mask, Settings};
 use launcher_install::{Installers, Instances, Layout};
-use launcher_mcp::{Launcher, ARGUMENT};
+use launcher_mcp::{Asks, Launcher, Relay, ARGUMENT};
 use tauri::{AppHandle, Manager};
+
+use crate::{
+    events::{self, EventName},
+    window,
+};
 
 /// Whether this process was started by an AI client to serve it, in place of opening the launcher.
 pub fn is_asked_for() -> bool {
@@ -17,12 +22,11 @@ pub fn is_asked_for() -> bool {
 
 /// Serves an AI client on stdin and stdout until it closes them. Opens no window and starts nothing of the launcher: each call is taken to the launcher that runs.
 pub fn serve() {
-    let data = data_folder();
     let served = launcher_mcp::serve(
         io::stdin().lock(),
-        io::stdout().lock(),
+        io::stdout(),
         config::launcher_info().version,
-        |call| launcher_mcp::relayed(data.as_deref(), call),
+        &Relay::new(data_folder()),
     );
     if let Err(error) = served {
         eprintln!("the AI client could not be served: {error}");
@@ -35,10 +39,29 @@ fn data_folder() -> Option<PathBuf> {
     Some(Layout::new(root).data())
 }
 
-/// Answers a call an AI client's process handed over.
+/// The questions AI clients have for the player. The window is told each time they change, and comes forward while one waits.
+pub(crate) fn asks(app: &AppHandle) -> Asks {
+    let app = app.clone();
+    Asks::new(move |waiting| {
+        events::tell(&app, EventName::AiClientAsks, waiting.to_vec());
+        if !waiting.is_empty() {
+            window::show_main(&app);
+        }
+    })
+}
+
+/// Answers a question an AI client's process handed over, unless that process stops waiting for it first.
 pub(crate) fn answer(app: &AppHandle, question: Question) {
-    let answer = tauri::async_runtime::block_on(answered(app, question.text()))
-        .unwrap_or_else(launcher_mcp::answer_while_starting);
+    let answering = async {
+        answered(app, question.text())
+            .await
+            .unwrap_or_else(launcher_mcp::answer_while_starting)
+    };
+    let answered = launcher_mcp::unless_the_asker_leaves(&question, answering);
+    let Some(answer) = tauri::async_runtime::block_on(answered) else {
+        log::info!("an AI client stopped waiting for its question, which is dropped");
+        return;
+    };
     if let Err(error) = question.answer(answer) {
         log::warn!("an AI client could not be answered: {error}");
     }
@@ -55,6 +78,7 @@ async fn answered(app: &AppHandle, question: &str) -> Option<String> {
     let modrinth = app.try_state::<Arc<Modrinth>>()?;
     let curseforge_key = app.try_state::<Arc<CurseforgeKey>>()?;
     let searches = app.try_state::<Searches>()?;
+    let asks = app.try_state::<Asks>()?;
     let launcher = Launcher {
         settings: settings.inner(),
         instances: instances.inner(),
@@ -65,6 +89,7 @@ async fn answered(app: &AppHandle, question: &str) -> Option<String> {
         modrinth: modrinth.inner(),
         curseforge_key: curseforge_key.inner(),
         searches: searches.inner(),
+        player: asks.inner(),
     };
     Some(launcher.answer(question).await)
 }

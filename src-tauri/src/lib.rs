@@ -165,6 +165,7 @@ fn manage_instances_and_pages(
     app.manage(Changelogs::new());
     app.manage(Categories::new());
     app.manage(Searches::new());
+    app.manage(mcp::asks(app.handle()));
     app.manage(curseforge_key);
     let mask = Mask::of_this_user();
     app.manage(LogShare::new(mask.clone())?);
@@ -351,6 +352,8 @@ pub fn run() {
             commands::translate::translate_saved_reveal,
             commands::launcher::launcher_info,
             commands::launcher::ai_client_configuration,
+            commands::launcher::ai_client_asks,
+            commands::launcher::ai_client_ask_answer,
             commands::launcher::crash_last_take,
             commands::launcher::apply_open,
             commands::launcher::link_open,

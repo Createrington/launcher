@@ -61,6 +61,7 @@ const STORED: LauncherValues = {
   systemWindowFrame: true,
   verboseLogging: true,
   aiClients: false,
+  aiClientLogs: "off",
   interfaceScale: { percent: 110, min: 75, max: 150, step: 5 },
   reduceMotion: "on",
   theme: "oled",

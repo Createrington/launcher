@@ -25,6 +25,7 @@ bindings = [
   "launcher-game/bindings",
   "launcher-import/bindings",
   "launcher-install/bindings",
+  "launcher-mcp/bindings",
   "launcher-presence/bindings",
   "launcher-saves/bindings",
   "launcher-schematics/bindings",

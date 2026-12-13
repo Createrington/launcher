@@ -76,6 +76,7 @@ const STORED: LauncherValues = {
   systemWindowFrame: false,
   verboseLogging: false,
   aiClients: false,
+  aiClientLogs: "off",
   interfaceScale: { percent: 100, min: 75, max: 150, step: 5 },
   reduceMotion: "system",
   theme: "dark",
@@ -481,6 +482,43 @@ describe("SettingsDialog", () => {
     await waitFor(() =>
       expect(backend.argsOf("launcher_settings_save")).toEqual([
         { change: { aiClients: true } },
+      ]),
+    );
+  });
+
+  test("what AI clients may read of the logs is chosen once the server is on, and saved with it", async () => {
+    const { user, backend } = renderWith(<Settings section="integrations" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+      ai_client_configuration: AI_CLIENT_CONFIGURATION,
+      launcher_settings_save: {
+        ...STORED,
+        aiClients: true,
+        aiClientLogs: "ask",
+      },
+    });
+    const logs = await screen.findByRole("combobox", {
+      name: "Logs and diagnostics",
+    });
+    expect(logs.textContent).toBe("Off");
+    expect(logs.hasAttribute("disabled")).toBe(true);
+
+    await user.click(screen.getByRole("switch", { name: "MCP server" }));
+    expect(logs.hasAttribute("disabled")).toBe(false);
+    await user.click(logs);
+    const options = within(screen.getByRole("listbox")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Off",
+      "Ask",
+      "Allow",
+    ]);
+    await user.click(options[1]);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(backend.argsOf("launcher_settings_save")).toEqual([
+        { change: { aiClients: true, aiClientLogs: "ask" } },
       ]),
     );
   });

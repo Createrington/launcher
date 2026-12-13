@@ -3,6 +3,7 @@ use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     path::Path,
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -20,6 +21,7 @@ const ARGS_MAX_BYTES: u64 = 64 * 1024;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 const ANSWER_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const REFUSED_RETRY_DELAY: Duration = Duration::from_millis(200);
+const STILL_WANTED_CHECKED_EVERY: Duration = Duration::from_millis(200);
 
 /// The answer to asking to be the only launcher of a folder.
 pub enum Claim {
@@ -73,6 +75,12 @@ impl Question {
         &self.text
     }
 
+    /// Whether the asker still waits for its answer. Found out by sending it a space, which an asker reads past, so one that has gone is known only at the second call after it left.
+    pub fn is_asker_waiting(&self) -> bool {
+        let mut stream = &self.stream;
+        stream.set_write_timeout(Some(ANSWER_TIMEOUT)).is_ok() && stream.write_all(b" ").is_ok()
+    }
+
     /// An answer longer than an asker reads is not sent: the asker is told so in its place, and so is the caller.
     pub fn answer(self, answer: String) -> io::Result<()> {
         let written = serde_json::to_vec(&Reply::Answer(answer))?;
@@ -98,6 +106,8 @@ pub enum AskError {
     QuestionTooLong,
     #[error("the answer is longer than an asker reads")]
     AnswerTooLong,
+    #[error("the answer is no longer wanted")]
+    GivenUp,
     #[error("the running launcher could not be asked: {0}")]
     Io(#[from] io::Error),
 }
@@ -189,19 +199,29 @@ fn notify_first(port_file: &Path, token: &str, args: &[String]) -> bool {
     false
 }
 
-/// Asks the launcher that runs on `dir` and waits up to `within` for its answer. The question reaches no launcher but the one whose token is in the folder.
-pub fn ask(dir: &Path, question: &str, within: Duration) -> Result<String, AskError> {
-    match ask_once(dir, question, within) {
+/// Asks the launcher that runs on `dir` and waits up to `within` for its answer, or until `given_up` turns true, which also tells the launcher that nobody waits any more. The question reaches no launcher but the one whose token is in the folder.
+pub fn ask(
+    dir: &Path,
+    question: &str,
+    within: Duration,
+    given_up: &AtomicBool,
+) -> Result<String, AskError> {
+    match ask_once(dir, question, within, given_up) {
         // A launcher that is starting has written its port and the asker may still have read the token of the one before.
         Err(AskError::Refused) => {
             thread::sleep(REFUSED_RETRY_DELAY);
-            ask_once(dir, question, within)
+            ask_once(dir, question, within, given_up)
         }
         answered => answered,
     }
 }
 
-fn ask_once(dir: &Path, question: &str, within: Duration) -> Result<String, AskError> {
+fn ask_once(
+    dir: &Path,
+    question: &str,
+    within: Duration,
+    given_up: &AtomicBool,
+) -> Result<String, AskError> {
     let port = read_port(&dir.join(PORT_FILE)).ok_or(AskError::NotRunning)?;
     let token = fs::read_to_string(dir.join(TOKEN_FILE)).map_err(|_| AskError::NotRunning)?;
     let handover = serde_json::to_vec(&Handover {
@@ -218,7 +238,10 @@ fn ask_once(dir: &Path, question: &str, within: Duration) -> Result<String, AskE
     let stream =
         TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| AskError::NotRunning)?;
     write_within(&stream, &handover, ARGS_TIMEOUT)?;
-    let bytes = read_all(&stream, ANSWER_MAX_BYTES, within)?;
+    let wanted = || !given_up.load(Ordering::Relaxed);
+    let Some(bytes) = read_all(&stream, ANSWER_MAX_BYTES, within, &wanted)? else {
+        return Err(AskError::GivenUp);
+    };
     // Nothing, or something that is no reply, came from a program that took the port of a launcher that is gone.
     match serde_json::from_slice(&bytes) {
         Ok(Reply::Answer(answer)) => Ok(answer),
@@ -251,25 +274,41 @@ fn exceeds(bytes: &[u8], most: u64) -> bool {
     u64::try_from(bytes.len()).map_or(true, |length| length > most)
 }
 
-fn read_all(stream: &TcpStream, most: u64, within: Duration) -> io::Result<Vec<u8>> {
+/// Everything a sender writes until it is done, or `None` once `wanted` says no.
+fn read_all(
+    stream: &TcpStream,
+    most: u64,
+    within: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> io::Result<Option<Vec<u8>>> {
     let deadline = Instant::now() + within;
     let mut sent = stream.take(most);
     let mut bytes = Vec::new();
     let mut chunk = [0; 4096];
     loop {
+        if !wanted() {
+            return Ok(None);
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        stream.set_read_timeout(Some(left))?;
+        stream.set_read_timeout(Some(left.min(STILL_WANTED_CHECKED_EVERY)))?;
         match sent.read(&mut chunk) {
             Ok(0) => break,
             Ok(read) => bytes.extend_from_slice(&chunk[..read]),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            // A read that ran out of its slice of the time says so as one of these two, by system.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted
+                        | io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                ) => {}
             Err(error) => return Err(error),
         }
     }
-    Ok(bytes)
+    Ok(Some(bytes))
 }
 
 fn read_second(stream: TcpStream, token: &str) -> Option<Second> {
@@ -296,7 +335,7 @@ fn read_second(stream: TcpStream, token: &str) -> Option<Second> {
 }
 
 fn read_handover(stream: &TcpStream) -> io::Result<Option<Handover>> {
-    let bytes = read_all(stream, ARGS_MAX_BYTES, ARGS_TIMEOUT)?;
+    let bytes = read_all(stream, ARGS_MAX_BYTES, ARGS_TIMEOUT, &|| true)?.unwrap_or_default();
     if bytes.is_empty() {
         return Ok(None);
     }
@@ -365,6 +404,7 @@ mod tests {
     }
 
     const WITHIN: Duration = Duration::from_secs(5);
+    static WAITING: AtomicBool = AtomicBool::new(false);
 
     fn lock_is_free(dir: &Path) -> bool {
         match File::create(dir.join(LOCK_FILE)) {
@@ -477,7 +517,7 @@ mod tests {
         let dir = Scratch::new("asked");
         let running = answering(first(&dir), |question| format!("heard {question}"));
 
-        assert_eq!(ask(&dir, "Créé?", WITHIN).unwrap(), "heard Créé?");
+        assert_eq!(ask(&dir, "Créé?", WITHIN, &WAITING).unwrap(), "heard Créé?");
         drop(running.join().unwrap());
     }
 
@@ -489,7 +529,7 @@ mod tests {
         fs::write(dir.join("launcher.token"), "guessed").unwrap();
 
         assert!(matches!(
-            ask_once(&dir, "anything", WITHIN),
+            ask_once(&dir, "anything", WITHIN, &WAITING),
             Err(AskError::Refused)
         ));
         drop(serving.join().unwrap());
@@ -502,13 +542,16 @@ mod tests {
         let long = "a".repeat(usize::try_from(ARGS_MAX_BYTES).unwrap());
 
         assert!(matches!(
-            ask(&dir, &long, WITHIN),
+            ask(&dir, &long, WITHIN, &WAITING),
             Err(AskError::QuestionTooLong)
         ));
 
         let fits = "a".repeat(long.len() - 200);
         let serving = answering(running, |question| question.len().to_string());
-        assert_eq!(ask(&dir, &fits, WITHIN).unwrap(), fits.len().to_string());
+        assert_eq!(
+            ask(&dir, &fits, WITHIN, &WAITING).unwrap(),
+            fits.len().to_string()
+        );
         drop(serving.join().unwrap());
     }
 
@@ -530,7 +573,7 @@ mod tests {
         });
 
         assert!(matches!(
-            ask(&dir, "anything", WITHIN),
+            ask(&dir, "anything", WITHIN, &WAITING),
             Err(AskError::AnswerTooLong)
         ));
         assert!(heard.recv_timeout(WITHIN).unwrap());
@@ -538,16 +581,76 @@ mod tests {
     }
 
     #[test]
+    fn an_asker_that_gives_up_stops_waiting_and_the_launcher_sees_it_gone() {
+        let dir = Scratch::new("asked-then-left");
+        let running = first(&dir);
+        let given_up = AtomicBool::new(false);
+        let (told, heard) = mpsc::channel();
+        let (left, gone) = mpsc::channel::<()>();
+        let serving = thread::spawn(move || {
+            running
+                .wait_for_second(move |second| {
+                    let Second::Asked(question) = second else {
+                        return;
+                    };
+                    told.send(question.is_asker_waiting()).unwrap();
+                    gone.recv_timeout(WITHIN).unwrap();
+                    let seen_gone = (0..50).any(|_| {
+                        thread::sleep(Duration::from_millis(20));
+                        !question.is_asker_waiting()
+                    });
+                    told.send(seen_gone).unwrap();
+                })
+                .unwrap();
+            running
+        });
+
+        thread::scope(|scope| {
+            let asking = scope.spawn(|| ask(&dir, "anything", WITHIN, &given_up));
+            assert!(heard.recv_timeout(WITHIN).unwrap());
+            given_up.store(true, Ordering::Relaxed);
+            assert!(matches!(asking.join().unwrap(), Err(AskError::GivenUp)));
+        });
+        left.send(()).unwrap();
+        assert!(heard.recv_timeout(WITHIN).unwrap());
+        drop(serving.join().unwrap());
+    }
+
+    #[test]
+    fn an_asker_reads_past_what_it_was_sent_to_see_whether_it_waits() {
+        let dir = Scratch::new("asked-and-checked");
+        let running = first(&dir);
+        let serving = thread::spawn(move || {
+            running
+                .wait_for_second(|second| {
+                    if let Second::Asked(question) = second {
+                        assert!(question.is_asker_waiting());
+                        assert!(question.is_asker_waiting());
+                        question.answer("still here".to_owned()).unwrap();
+                    }
+                })
+                .unwrap();
+            running
+        });
+
+        assert_eq!(
+            ask(&dir, "anything", WITHIN, &WAITING).unwrap(),
+            "still here"
+        );
+        drop(serving.join().unwrap());
+    }
+
+    #[test]
     fn a_question_has_no_answer_when_no_launcher_runs() {
         let dir = Scratch::new("asked-nobody");
         assert!(matches!(
-            ask(&dir, "anything", WITHIN),
+            ask(&dir, "anything", WITHIN, &WAITING),
             Err(AskError::NotRunning)
         ));
 
         drop(first(&dir));
         assert!(matches!(
-            ask(&dir, "anything", WITHIN),
+            ask(&dir, "anything", WITHIN, &WAITING),
             Err(AskError::NotRunning)
         ));
     }

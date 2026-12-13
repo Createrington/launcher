@@ -47,8 +47,8 @@ pub use notices::{LauncherUpdates, Notice, Notifications};
 pub use overridable::{Choice, Own};
 pub use overrides::{Overrides, PickedJava};
 pub use preferences::{
-    InterfaceScale, InterfaceScaleSetting, Language, Opening, Preferences, PreferencesChange,
-    ReduceMotion, StartPage, Theme,
+    InterfaceScale, InterfaceScaleSetting, Language, Opening, Permission, Preferences,
+    PreferencesChange, ReduceMotion, StartPage, Theme,
 };
 pub use settings::{Playtime, Settings, StartSettings, WindowSettings};
 pub use share::{LogShare, ShareError};

@@ -1,6 +1,9 @@
 use serde_json::{json, Map, Value};
 
-use crate::asked::{Kind, Site, LOADER_NAMES, SORT_NAMES};
+use crate::{
+    asked::{Kind, Site, LOADER_NAMES, SORT_NAMES},
+    permission::{Needs, ToolArea},
+};
 
 /// A tool as an AI client is told about it.
 pub(crate) struct Tool {
@@ -9,6 +12,7 @@ pub(crate) struct Tool {
     pub(crate) description: &'static str,
     pub(crate) arguments: &'static [Argument],
     pub(crate) changes_nothing: bool,
+    pub(crate) needs: Needs,
 }
 
 /// One argument of a tool. What it is called and what it holds is what the tool's variant of `Asked` reads.
@@ -100,6 +104,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Lists the Minecraft instances the player has in the launcher. Each has an id, which the other tools take, a name, the Minecraft version and mod loader it runs, the modpack it was made from, and whether its game is running.",
         arguments: &[],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "instance_contents",
@@ -107,6 +112,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Lists the mods, resource packs and shaders an instance holds. Each has its path in the instance, a name, a version, whether it is switched on, where it came from (the modpack, added by the player through the launcher, or put into the folder by hand) and, when known, its project on CurseForge or Modrinth.",
         arguments: &[INSTANCE, ONLY_KIND],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "content_search",
@@ -114,6 +120,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Searches CurseForge or Modrinth for mods, resource packs or shaders that run on the Minecraft version and mod loader of an instance. Answers one page of 20 projects, each with its id on the site and, when the instance already holds the project, the path of its file.",
         arguments: &[INSTANCE, SITE, KIND, TEXT, PAGE, SORT],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "content_details",
@@ -121,6 +128,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Tells what a site says about one mod, resource pack or shader: its description, categories, license, links and how often it was downloaded. The description is the author's own text and may be long.",
         arguments: &[INSTANCE, SITE, PROJECT],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "content_versions",
@@ -128,6 +136,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Lists the files of a project that run on the Minecraft version and mod loader of an instance, newest first, 20 a page. Each names the projects it needs. Also names the file the instance holds and the newest file that fits.",
         arguments: &[INSTANCE, SITE, PROJECT, PAGE],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "content_updates",
@@ -135,6 +144,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Lists the content of an instance that its site has a newer file for, by the path of the file in the instance.",
         arguments: &[INSTANCE],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "modpack_search",
@@ -142,6 +152,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Searches CurseForge or Modrinth for modpacks this launcher can install. Answers one page of 20 modpacks, each with its id on the site and, when the player already has it, the id of its instance.",
         arguments: &[SITE, TEXT, PAGE, SORT, LOADER, MINECRAFT_VERSION],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "modpack_details",
@@ -149,6 +160,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Tells what a site says about one modpack: its description, categories, license, links and how often it was downloaded. The description is the author's own text and may be long.",
         arguments: &[SITE, PROJECT],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "modpack_versions",
@@ -156,6 +168,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Lists the versions of a modpack, newest first, 20 a page, each with its Minecraft version, its mod loader and whether this launcher can install it.",
         arguments: &[SITE, PROJECT, PAGE],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "minecraft_versions",
@@ -163,6 +176,7 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Lists the Minecraft versions the launcher can make an instance for, newest first.",
         arguments: &[],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "loader_versions",
@@ -170,19 +184,26 @@ pub(crate) const TOOLS: [Tool; 12] = [
         description: "Lists the versions of a mod loader an instance for a Minecraft version can be made with, the stable ones first and the newest first among them.",
         arguments: &[needed(LOADER), needed(MINECRAFT_VERSION)],
         changes_nothing: true,
+        needs: Needs::Nothing,
     },
     Tool {
         name: "diagnostics",
         title: "Read the diagnostic report",
-        description: "The launcher's diagnostic report as text, for troubleshooting: the computer, every instance, the settings, and the last lines of the launcher's log and of the log of the game that ran last. The player's name is masked.",
+        description: "The launcher's diagnostic report as text, for troubleshooting: the computer, every instance, the settings, and the last lines of the launcher's log and of the log of the game that ran last. The player's name is masked. The player may be asked in the launcher's window before it is handed over, which can take a while.",
         arguments: &[],
         changes_nothing: true,
+        needs: Needs::Permission(ToolArea::Logs),
     },
 ];
 
 impl Tool {
     pub(crate) fn named(name: &str) -> Option<&'static Tool> {
         TOOLS.iter().find(|tool| tool.name == name)
+    }
+
+    /// Whether the tool is among the ones `withheld` names, which the player's permissions keep from an AI client.
+    pub(crate) fn is_among(&self, withheld: &[String]) -> bool {
+        withheld.iter().any(|name| name == self.name)
     }
 
     pub(crate) fn listed(&self) -> Value {

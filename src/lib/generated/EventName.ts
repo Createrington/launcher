@@ -11,4 +11,5 @@ export type EventName =
   | "update-progress"
   | "backing-up"
   | "launch-request"
-  | "membership";
+  | "membership"
+  | "ai-client-asks";

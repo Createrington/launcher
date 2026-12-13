@@ -3,6 +3,7 @@ import type { Choice } from "./Choice";
 import type { ContentSite } from "./ContentSite";
 import type { Language } from "./Language";
 import type { LauncherUpdates } from "./LauncherUpdates";
+import type { Permission } from "./Permission";
 import type { ReduceMotion } from "./ReduceMotion";
 import type { ReleaseLevel } from "./ReleaseLevel";
 import type { StartPage } from "./StartPage";
@@ -92,6 +93,7 @@ export type LauncherChange = {
   systemWindowFrame?: boolean;
   verboseLogging?: boolean;
   aiClients?: boolean;
+  aiClientLogs?: Permission;
   reduceMotion?: ReduceMotion;
   theme?: Theme;
   language?: Language;
