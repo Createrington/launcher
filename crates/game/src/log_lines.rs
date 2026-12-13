@@ -8,7 +8,8 @@ use std::{
 use crate::mask::Mask;
 
 const LONGEST_READ: u64 = 16 * 1024 * 1024;
-const MOST_LETTERS: usize = 40_000;
+/// How many letters the lines told of a log hold at most.
+pub const LINES_MOST_LETTERS: usize = 40_000;
 
 /// A log or a crash report as it lies on the disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +92,7 @@ pub(crate) fn read(path: &Path, asked: &LinesAsked, mask: &Mask) -> io::Result<L
     };
     Ok(LogLines {
         start_left_out: start > 0,
-        ..picked(&mask.masked(whole_lines), asked, MOST_LETTERS)
+        ..picked(&mask.masked(whole_lines), asked, LINES_MOST_LETTERS)
     })
 }
 
