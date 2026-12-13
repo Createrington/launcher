@@ -129,7 +129,7 @@ fn picked(text: &str, asked: &LinesAsked, most_letters: usize) -> LogLines {
             Some(_) => format!("{number}: {line}"),
             None => line.to_owned(),
         };
-        let with_it = letters + told.len() + usize::from(!kept.is_empty());
+        let with_it = letters + told.chars().count() + usize::from(!kept.is_empty());
         if with_it > most_letters && !kept.is_empty() {
             break;
         }
@@ -142,12 +142,8 @@ fn picked(text: &str, asked: &LinesAsked, most_letters: usize) -> LogLines {
         kept.reverse();
     }
     let mut text = kept.join("\n");
-    let line_cut = text.len() > most_letters;
-    if line_cut {
-        let mut end = most_letters;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
+    let line_cut = letters > most_letters;
+    if let Some((end, _)) = text.char_indices().nth(most_letters) {
         text.truncate(end);
     }
     LogLines {
@@ -242,13 +238,17 @@ mod tests {
         let tight = picked(LOG, &asked(LinesFrom::End, 200), 14);
         assert_eq!(tight.text, "five");
         assert_eq!(tight.span, Some((5, 5)));
+
+        let cyrillic = picked("жжжж\nжжжж\nжжжж\n", &asked(LinesFrom::End, 200), 14);
+        assert_eq!(cyrillic.span, Some((1, 3)));
+        assert!(!cyrillic.line_cut);
     }
 
     #[test]
-    fn a_line_longer_than_an_answer_is_told_alone_and_cut_at_a_whole_letter() {
+    fn a_line_longer_than_an_answer_is_told_alone_and_cut_to_the_letters_an_answer_holds() {
         let cut = picked("short\nžžžžžž\n", &asked(LinesFrom::End, 5), 5);
 
-        assert_eq!(cut.text, "žž");
+        assert_eq!(cut.text, "žžžžž");
         assert_eq!(cut.span, Some((2, 2)));
         assert!(cut.line_cut);
     }
