@@ -367,8 +367,10 @@ mod tests {
 
     fn served(input: &str, messages: usize, launcher: &impl Reached) -> Vec<Value> {
         let written = Written::default();
+        // A last line without its end is not read before the wait for its own answer.
+        let sent = format!("{}\n", input.trim_end_matches('\n'));
         let client = Waiting {
-            sent: Cursor::new(input.as_bytes().to_vec()),
+            sent: Cursor::new(sent.into_bytes()),
             written: written.clone(),
             messages,
         };
@@ -659,8 +661,12 @@ mod tests {
         let written = Written::default();
         let client = Waiting {
             sent: Cursor::new(
-                br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"instances_list"}}"#
-                    .to_vec(),
+                concat!(
+                    r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"instances_list"}}"#,
+                    "\n",
+                )
+                .as_bytes()
+                .to_vec(),
             ),
             written: written.clone(),
             messages: 1,
