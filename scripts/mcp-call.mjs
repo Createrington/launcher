@@ -62,6 +62,17 @@ const server = spawn(options.exe, ["--mcp"], {
 const waiting = new Map();
 let lastId = 0;
 
+server.on("error", (error) => {
+  console.error(`The launcher could not be started: ${error.message}`);
+  process.exit(1);
+});
+server.on("exit", (code, signal) => {
+  if (waiting.size === 0) return;
+  const how = signal ? `was ended by ${signal}` : `exited with code ${code}`;
+  console.error(`The launcher ${how} before it answered.`);
+  process.exit(1);
+});
+
 createInterface({ input: server.stdout }).on("line", (line) => {
   const message = JSON.parse(line);
   const answered = waiting.get(message.id);
