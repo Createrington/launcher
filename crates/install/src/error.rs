@@ -180,6 +180,9 @@ pub enum InstallError {
     /// The file was offered by its SHA-1, and the site holds no file with it under the ID it gave.
     #[error("{} no longer has this file as it was offered, so it was not installed.", site_name(.0))]
     ContentNotAsOffered(ProjectSource),
+    /// What installing would bring is no longer what the player was shown and allowed.
+    #[error("What this would install changed after it was shown, so nothing was installed.")]
+    ContentPlanChanged,
     #[error("Could not reach {}. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
     #[error("The download history is unavailable right now.")]
@@ -383,7 +386,9 @@ impl InstallError {
             Self::PackUnfit => Kind::PackUnfit,
             Self::PackForAnotherGame => Kind::PackForAnotherGame,
             Self::ContentManual { .. } => Kind::ContentManual,
-            Self::ContentNotFound(_) | Self::ContentNotAsOffered(_) => Kind::ContentNotFound,
+            Self::ContentNotFound(_) | Self::ContentNotAsOffered(_) | Self::ContentPlanChanged => {
+                Kind::ContentNotFound
+            }
             Self::ContentSite(_) => Kind::ContentSite,
             Self::History(_) => Kind::History,
             Self::WorldOpen(_) => Kind::WorldOpen,

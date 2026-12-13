@@ -50,6 +50,18 @@ pub struct ContentPlan {
 }
 
 impl ContentPlan {
+    /// The files installing this plan fetches: its own, and the one of every dependency among `chosen` (by project ID) that needs installing.
+    pub fn files_with(&self, chosen: &[String]) -> Vec<&ContentFile> {
+        let dependencies = self.dependencies.iter();
+        let chosen = dependencies.filter_map(|dependency| match &dependency.state {
+            DependencyState::Install { file } if chosen.contains(&dependency.project_id) => {
+                Some(file.as_ref())
+            }
+            _ => None,
+        });
+        std::iter::once(&self.file).chain(chosen).collect()
+    }
+
     /// Looks on `other` for the planned file when no source serves it, by its SHA-1 alone, and names the find in `elsewhere`. Nothing is asked when the file can be downloaded, when it is `other`'s own, or when it takes the place of an installed file, whose record belongs to its own site. A site that fails or takes longer than a few seconds leaves the plan as it is, which is logged.
     pub async fn look_elsewhere(&mut self, other: &impl ContentSource) {
         let site = other.site();
@@ -272,6 +284,32 @@ impl<'a> ContentAdding<'a> {
     ) -> Result<ContentInstalled, InstallError> {
         let run = |progress| async move {
             let plan = self.content_plan(source, file_id, sha1).await?;
+            self.install_planned(source, plan, chosen, &progress).await
+        };
+        self.installer.run(run).await
+    }
+
+    /// Installs what a plan the player was shown and allowed names, and nothing else. It plans again as `content_install` does and refuses with `ContentPlanChanged`, before anything is fetched, when a file it would now install was not among the ones of `shown` with `chosen`, by ID and SHA-1, or when it would take the place of another file. A dependency that got into the instance since is no change: less is installed than was shown, never more.
+    pub async fn content_install_as_shown(
+        self,
+        source: &impl ContentSource,
+        shown: &ContentPlan,
+        chosen: &[String],
+    ) -> Result<ContentInstalled, InstallError> {
+        let run = |progress| async move {
+            let file = &shown.file;
+            let plan = self
+                .content_plan(source, &file.id, Some(&file.sha1))
+                .await?;
+            let allowed = shown.files_with(chosen);
+            let is_as_shown = plan.replaces == shown.replaces
+                && plan.files_with(chosen).iter().all(|now| {
+                    let same = |then: &&ContentFile| then.id == now.id && then.sha1 == now.sha1;
+                    allowed.iter().any(same)
+                });
+            if !is_as_shown {
+                return Err(InstallError::ContentPlanChanged);
+            }
             self.install_planned(source, plan, chosen, &progress).await
         };
         self.installer.run(run).await
